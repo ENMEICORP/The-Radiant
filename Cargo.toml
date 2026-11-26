@@ -1,0 +1,26 @@
+[package]
+name = "the-radiant"
+version = "0.1.0"
+edition = "2024"
+default-run = "the-radiant"
+
+[features]
+default = []
+forge = ["dep:flate2"]
+
+[dependencies]
+# Live Sentinel Ingress (pure-Rust rustls, zero C/OpenSSL across all 5 Pentarchy targets)
+ureq = { version = "3.5.2", default-features = false, features = ["platform-verifier", "rustls", "rustls-webpki-roots"] }
+
+# Pure-Rust Merkle sector seal (zero C/asm toolchain across all 5 Pentarchy targets)
+blake3 = { version = "1.8.7", features = ["pure"] }
+
+# Offline Seed Forge ONLY (pure-Rust deflate backend for ZIP/XLSX, never compiled into runtime)
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"], optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,8 @@
+//! THE RADIANT // Pure-Integer Deterministic Planetary Phase-Space Engine
+//! Pentarchy Static Matrix:
+//!   x86_64-pc-windows-msvc | aarch64-pc-windows-msvc
+//!   x86_64-unknown-linux-musl | aarch64-unknown-linux-musl | riscv64gc-unknown-linux-musl
+//! Zero GPU | Zero LLM | Zero Floats in Core Math | Zero C/ASM Toolchain
+
+pub mod math;
+pub mod vault;
