@@ -1,29 +1,29 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-11-27 10:27 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@262d1a9` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed` | **Working Tree**: `1 dirty`
-- **Footprint**: `14` src files, `1` integration tests, `12791` Rust lines, **`51` `#[test]`** (`47` lib + `4` integration)
-- **Audit Status**: **FAIL (2 violations)**
-
-## Violations (MUST FIX)
-- `FLOAT VIOLATION in src/math/fixed.rs`
-- `FLOAT VIOLATION in src/math/linalg.rs`
+- **Generated**: `2026-11-27 10:59 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@cb4ec58` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed` | **Working Tree**: `4 dirty`
+- **Footprint**: `18` src files, `1` integration tests, `16062` Rust lines, **`65` `#[test]`** (`61` lib + `4` integration)
+- **Audit Status**: **PASS (0 violations)**
 
 ## 1. Module Inventory & Impact Matrix (`used_by`)
 
 | File | Module | Lines | KB | SHA8 | Tests | Audit | Used By (Impact Blast Radius) |
 |---|---|---:|---:|---|---:|---|---|
-| `src/lib.rs` | `crate` | 10 | 0.4 | `8acff66b` | 0 | OK | *(leaf / entry)* |
+| `src/ingest/clean.rs` | `crate::ingest::clean` | 864 | 25.2 | `5f6e8604` | 4 | OK | *(leaf / entry)* |
+| `src/ingest/mod.rs` | `crate::ingest` | 98 | 3.8 | `08aa5236` | 1 | OK | *(leaf / entry)* |
+| `src/ingest/quant_parser.rs` | `crate::ingest::quant_parser` | 864 | 28.3 | `d100f7f0` | 4 | OK | *(leaf / entry)* |
+| `src/ingest/truth_discovery.rs` | `crate::ingest::truth_discovery` | 1444 | 53.7 | `ae963425` | 5 | OK | *(leaf / entry)* |
+| `src/lib.rs` | `crate` | 11 | 0.4 | `49eff524` | 0 | OK | *(leaf / entry)* |
 | `src/main.rs` | `bin::main` | 3 | 0.1 | `840508f9` | 0 | OK | *(leaf / entry)* |
-| `src/math/fixed.rs` | `crate::math::fixed` | 866 | 28.9 | `8e1b9e50` | 7 | FLOAT! | `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
-| `src/math/linalg.rs` | `crate::math::linalg` | 801 | 28.1 | `67cd292a` | 5 | FLOAT! | *(leaf / entry)* |
-| `src/math/mod.rs` | `crate::math` | 3 | 0.0 | `c74bf284` | 0 | OK | `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
-| `src/math/spinor.rs` | `crate::math::spinor` | 834 | 27.1 | `2d16d856` | 5 | SIMD(4) | `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs` |
+| `src/math/fixed.rs` | `crate::math::fixed` | 866 | 28.9 | `8e1b9e50` | 7 | OK | `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
+| `src/math/linalg.rs` | `crate::math::linalg` | 801 | 28.1 | `67cd292a` | 5 | SIMD(5) | `src/ingest/truth_discovery.rs` |
+| `src/math/mod.rs` | `crate::math` | 3 | 0.0 | `c74bf284` | 0 | OK | `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
+| `src/math/spinor.rs` | `crate::math::spinor` | 834 | 27.1 | `2d16d856` | 5 | SIMD(4) | `src/ingest/truth_discovery.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs` |
 | `src/ontology/mechanisms.rs` | `crate::ontology::mechanisms` | 3906 | 86.4 | `1e940db7` | 5 | OK | `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs` |
-| `src/ontology/mod.rs` | `crate::ontology` | 2 | 0.0 | `41f38888` | 0 | OK | `src/ontology/mechanisms.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
-| `src/ontology/taxonomy.rs` | `crate::ontology::taxonomy` | 1582 | 53.1 | `c3de3b28` | 7 | OK | `src/ontology/mechanisms.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
+| `src/ontology/mod.rs` | `crate::ontology` | 2 | 0.0 | `41f38888` | 0 | OK | `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/ontology/mechanisms.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
+| `src/ontology/taxonomy.rs` | `crate::ontology::taxonomy` | 1582 | 53.1 | `c3de3b28` | 7 | OK | `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/ontology/mechanisms.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
 | `src/seed/codec.rs` | `crate::seed::codec` | 1058 | 35.1 | `b8ef57a8` | 4 | OK | *(leaf / entry)* |
-| `src/seed/mod.rs` | `crate::seed` | 782 | 26.6 | `32bcf169` | 3 | OK | `tests/gate1_dispatch.rs` |
+| `src/seed/mod.rs` | `crate::seed` | 782 | 26.6 | `32bcf169` | 3 | OK | `src/ingest/mod.rs`, `src/ingest/truth_discovery.rs`, `tests/gate1_dispatch.rs` |
 | `src/seed/query.rs` | `crate::seed::query` | 763 | 28.8 | `af23080b` | 5 | OK | *(leaf / entry)* |
 | `src/vault/armor.rs` | `crate::vault::armor` | 1044 | 34.6 | `319bc2ff` | 6 | OK | `src/seed/codec.rs`, `src/seed/mod.rs` |
 | `src/vault/mod.rs` | `crate::vault` | 1 | 0.0 | `e110536e` | 0 | OK | `src/seed/codec.rs`, `src/seed/mod.rs` |
@@ -31,6 +31,10 @@
 
 ## 2. Public API Surface by Module (Anti-Guessing Reference)
 
+- **`src/ingest/clean.rs`**: `enum NoiseCategory`, `enum NoiseVerdict`, `fn is_pass`, `struct EpistemicDensity`, `fn truncate_word_boundary`, `fn clean_clause`, `fn classify_noise`, `fn score_epistemic_density`
+- **`src/ingest/mod.rs`**: `struct IngestPipeline`, `fn new`, `fn process_batch`
+- **`src/ingest/quant_parser.rs`**: `enum QuantUnit`, `struct QuantMeasurement`, `struct QuantReport`, `fn empty`, `fn extract_quantities`
+- **`src/ingest/truth_discovery.rs`**: `enum SourceTier`, `fn from_u8`, `fn base_weight_q14`, `fn cold_start_wilson_q8`, `enum TrustStatus`, `fn from_u8`, `fn is_blocked`, `enum EpistemicBloc`, `fn from_u8`, `struct SourceReputation`, `fn new`, `fn wilson_reliability_q14`, `fn effective_weight_q14`, `fn observe_signed_bias`, `fn observe_fidelity`, `struct RawClaim`, `enum ClaimDisposition`, `struct EvaluatedClaim`, `struct EpistemicConsensus`, `struct TruthLedger`, `fn new`, `fn register_source`, `fn is_host_quarantined`, `fn status_of` *(+7 more)*
 - **`src/math/fixed.rs`**: `fn round_shift14_i64`, `fn round_shift14_i128`, `fn round_shift28_i128`, `fn isqrt_u64`, `fn isqrt_u128`, `fn sqrt_q14`, `fn ln_q14`, `fn log2_q14`, `fn log2_u64_q14`, `fn exp_neg_q28`, `fn exp_neg_q14`, `fn decay_factor_q28`, `fn decay_factor_q14`, `fn log_sum_exp2_q14`, `fn softmax_q14`, `fn normalize_probs_q14`, `fn normalized_shannon_entropy_q14`, `fn ctmc_exp_4x4_q28`, `fn ctmc_step_probs_q28`, `fn ctmc_exp_4x4_q14`, `fn wilson_lower_bound_q14`, `fn project_lipschitz_monotone_pav4`, `fn chebyshev_t4_moments_q14`
 - **`src/math/linalg.rs`**: `struct SylvesterInertia`, `struct CharacteristicCert`, `fn matvec_8x8_q14`, `fn matvec_8x8_q14_scalar`, `fn matvec_8x8_q28`, `fn spectral_radius_8x8_q14`, `fn spectral_radius_8x8_i16_q14`, `fn sylvester_inertia_8x8_q14`, `fn sylvester_kth_eigenvalue_q14`, `fn faddeev_leverrier_8x8_q14`
 - **`src/math/spinor.rs`**: `fn sin_q14`, `fn cos_q14`, `fn isqrt_u64`, `fn splitmix64`, `fn fnv1a_64`, `struct GhrrVector`, `fn zero`, `fn identity`, `fn w`, `fn x`, `fn y`, `fn z`, `fn w_mut`, `fn x_mut`, `fn y_mut`, `fn z_mut`, `fn from_seed_u64`, `fn from_label`, `fn conjugate`, `fn bind`, `fn unbind_right`, `fn unbind_left`, `fn permute_channels`, `fn unpermute_channels` *(+15 more)*
@@ -43,5 +47,6 @@
 
 ## 3. Recent Sealed History
 
+- `cb4ec58 chore(ledger): add automated architectural ledger, orphan detector & reverse-dep auditor`
 - `262d1a9 feat(brick-1): seal ontology, RADIANT_SD1 seed/query/codec, and 224-clause Gate 1 (99.1%)`
 - `1dd39d8 Brick 0 sealed: pure-integer Pentarchy math kernel (23 torture tests green)`

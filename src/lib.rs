@@ -4,6 +4,7 @@
 //!   x86_64-unknown-linux-musl | aarch64-unknown-linux-musl | riscv64gc-unknown-linux-musl
 //! Zero GPU | Zero LLM | Zero Floats in Core Math | Zero C/ASM Toolchain
 
+pub mod ingest;
 pub mod math;
 pub mod ontology;
 pub mod seed;

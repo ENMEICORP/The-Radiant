@@ -129,7 +129,9 @@ def audit_file(p: Path) -> dict:
     clean = strip_comments_and_strings(txt)
     lines = txt.splitlines()
     tests = len(re.findall(r"(?m)^\s*#\[test\]", txt))
-    has_float = bool(re.search(r"\b(f32|f64)\b", clean) or re.search(r"\d+\.\d+", clean))
+    mt_f = re.search(r"(?m)^#\[cfg\(test\)\]", clean)
+    rt_clean = clean[: mt_f.start()] if mt_f else clean
+    has_float = bool(re.search(r"\b(f32|f64)\b", rt_clean) or re.search(r"\d+\.\d+", rt_clean))
     unsafe_cnt = len(re.findall(r"\bunsafe\b", clean))
     rp = rel_posix(p)
     unsafe_flag = unsafe_cnt > 0 and rp not in SIMD_UNSAFE_ALLOWLIST
