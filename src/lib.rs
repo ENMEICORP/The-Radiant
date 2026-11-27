@@ -5,4 +5,6 @@
 //! Zero GPU | Zero LLM | Zero Floats in Core Math | Zero C/ASM Toolchain
 
 pub mod math;
+pub mod ontology;
+pub mod seed;
 pub mod vault;

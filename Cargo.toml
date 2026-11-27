@@ -18,6 +18,10 @@ blake3 = { version = "1.8.7", features = ["pure"] }
 # Offline Seed Forge ONLY (pure-Rust deflate backend for ZIP/XLSX, never compiled into runtime)
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"], optional = true }
 
+[lints.cargo]
+# `ureq` is consumed in Brick 8 (`src/sensor/`); restore to "warn" once Brick 8 lands.
+unused_dependencies = "allow"
+
 [profile.release]
 opt-level = 3
 lto = "fat"
