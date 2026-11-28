@@ -1,7 +1,7 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-11-28 12:44 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@48d6763` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular` | **Working Tree**: `5 dirty`
+- **Generated**: `2026-11-28 12:45 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@5358a4a` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis` | **Working Tree**: `CLEAN`
 - **Footprint**: `33` src files, `1` integration tests, `29790` Rust lines, **`138` `#[test]`** (`134` lib + `4` integration)
 - **Audit Status**: **PASS (0 violations)**
 
@@ -76,9 +76,9 @@
 
 ## 3. Recent Sealed History
 
+- `5358a4a feat(brick-7): complete pure-integer Eq.12/17 audit, crash-tolerant RS vault state, Gen0Anchor chrysalis & Godzilla-Tail envelope (138/138 green)`
 - `48d6763 feat(brick-6): complete pure-integer Eq.26 Mori-Zwanzig multi-horizon cones, Eq.22 Wright/Kardashev/Law-0 calculus & SecularEngine (125/125 green)`
 - `471bf93 feat(brick-6): complete pure-integer Eq.26 Mori-Zwanzig multi-horizon cones, Eq.22 Wright/Kardashev/Law-0 calculus & SecularEngine (125/125 green)`
 - `165c231 feat(brick-5): complete pure-integer GVB-FSIT, Shiryaev-Roberts E-Detector, Fixed-Share Hedge, PAV-4 Calibeating & OOS ablation benchmark (110/110 green)`
 - `2429b4f feat(brick-4): complete pure-integer BTE-P2, subcritical Pearl/Szegedy, Faddeev-LeVerrier & DynamicsEngine (88/88 green)`
 - `9c8a6c9 feat(brick-4a-4b): add exact Ogata Q1.28 inhibitory Hawkes & residual-conditioned RMT/BBP/CMS (79/79 green)`
-- `375f0da feat(brick-3): seal sovereign ingest pipeline (clean/NoiseShield, zero-geo quant_parser, Eq.18 Sylvester/Ville TruthLedger)`
