@@ -1,19 +1,444 @@
 //! Brick 4 — Pure-Integer Dynamical Physics Engine
 //!
-//! - `hawkes`: Continuous-time `Q1.28` inhibitory multivariate Hawkes process, buffer-erosion
-//!   hysteresis ODE, OLS detrended CSD, continuous-time R-tipping, and Stepanov convexity jet.
-//! - `rmt`: Residual-conditioned Random Matrix Theory (`(I + A_base)^{-1}` structural whitening),
-//!   finite-sample Marchenko-Pastur + Tracy-Widom edges, Sylvester-bisection BBP spectral gap,
-//!   Bendixson reactivity, and active-subspace CMS 2nd/3rd-moment certificates.
+//! Unified multi-operator dynamical physics engine operating strictly in pure integer arithmetic
+//! (`Q1.14` / `Q1.28` / `i128`, zero runtime float, symmetric rounding everywhere, `[dst][src]`
+//! matrix orientation law):
+//!
+//! - `hawkes` (4A, Eq. 4): Continuous-time `Q1.28` inhibitory multivariate Hawkes process via
+//!   Ogata jump-anchor semigroup (`0 LSB` live/stasis drift), buffer-erosion hysteresis ODE,
+//!   OLS-detrended CSD, continuous-time Ashwin-Wieczorek R-tipping, and Stepanov convexity jet.
+//! - `rmt` (4B, Eq. 13): Residual-conditioned Random Matrix Theory (`(I + A_base)^{-1}` structural
+//!   whitening), finite-sample Marchenko-Pastur + Tracy-Widom edges, Sylvester-bisection BBP
+//!   spectral gap, Bendixson reactivity, and active-subspace CMS 2nd/3rd-moment certificates.
+//! - `causal` (4C, Eq. 14 / Eq. 16 / Eq. 19): `BTE-P2` Effective Transfer Entropy with Kooloth
+//!   (2026) directional irreversibility, subcritical coin-coupled Szegedy cascade walk and Pearl
+//!   `do(Damper)` counterfactual ranking on the 80-node / 353-edge graph, and Brick 0 unified
+//!   Faddeev-LeVerrier algebraic bifurcation certificates.
 
+pub mod causal;
 pub mod hawkes;
 pub mod rmt;
 
+pub use causal::{
+    BTE_MAX_WINDOW, BTE_MIN_WINDOW, BifurcationCertificate, CausalFlowSnapshot, DamperIntervention,
+    PEARL_DAMPER_STEP_SCALE_Q14, PEARL_MIN_BASE_ENERGY_Q14, SZEGEDY_AMP_CAP_Q14,
+    SZEGEDY_ETA_OVER_RHO_Q14, SZEGEDY_RETAIN_MIN_Q14, SZEGEDY_RETAIN_SPAN_Q14, SZEGEDY_WALK_STEPS,
+    compute_bifurcation_certificate, compute_bifurcation_from_hawkes, compute_causal_flow_8x8,
+    compute_causal_flow_from_hawkes, compute_transfer_entropy_q14, evaluate_pearl_do_dampers,
+    evaluate_pearl_do_dampers_weighted, project_field_state_to_var_amplitudes,
+    szegedy_cascade_walk, szegedy_coin_params_q14, szegedy_edge_lag_gain_q14,
+};
 pub use hawkes::{
     CSD_WINDOW, CsdMetrics, HawkesEngine, HawkesInput, HawkesStasisState, HawkesStepOutput,
-    TAU0_SECS,
+    R_TIPPING_WARN_Q14, TAU0_SECS,
 };
 pub use rmt::{
     RMT_MIN_ACTIVE_FIELDS, RMT_MIN_WINDOW, SpectralRmtSnapshot, compute_residual_rmt_spectrum,
     compute_rmt_from_hawkes_step,
 };
+
+use crate::ingest::EpistemicConsensus;
+use crate::math::fixed::Q14_ONE;
+use crate::ontology::mechanisms::NUM_CANONICAL_VARS;
+use crate::ontology::taxonomy::NUM_FIELDS;
+use crate::seed::RadiantSeed;
+
+/// Default number of counterfactual Pearl `do(Damper)` interventions surfaced per step.
+pub const DEFAULT_PEARL_TOP_K: usize = 5;
+
+/// Unified multi-operator physical diagnostic snapshot emitted by [`DynamicsEngine`].
+///
+/// Contains strictly physical/structural state and zero fabricated probabilities (calibrated
+/// regime inference and Law 1 `<= 95%` epistemic humility belong to Brick 5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DynamicsSnapshot {
+    /// Continuous-time inhibitory Hawkes state, hysteresis stress, and OLS-detrended CSD (Eq. 4).
+    pub hawkes: HawkesStepOutput,
+    /// Structural-residual-conditioned RMT / BBP / CMS and Bendixson reactivity snapshot (Eq. 13).
+    pub rmt: SpectralRmtSnapshot,
+    /// `BTE-P2` `[dst][src]` transfer entropy and Kooloth (2026) directional irreversibility (Eq. 14).
+    pub causal_flow: CausalFlowSnapshot,
+    /// Faddeev-LeVerrier algebraic saddle-node & Newton/Sylvester Hopf certificate (Eq. 19).
+    pub bifurcation: BifurcationCertificate,
+    /// Ranked counterfactual Pearl `do(Damper)` interventions in mutilated graph `G_{\bar{D}}` (Eq. 16).
+    pub dampers: Vec<DamperIntervention>,
+}
+
+impl DynamicsSnapshot {
+    /// Counts how many independent dynamical operators (`0..=5`) concurrently flag structural
+    /// stress or instability, enforcing multi-operator convergence rather than isolated AR(1):
+    ///
+    /// 1. Hawkes Perron-Frobenius supercriticality (`rho_eff >= 1.0`).
+    /// 2. Residual-conditioned RMT bulk outlier or unstable symmetric Hawkes mode.
+    /// 3. Algebraic saddle-node crossing (`det(I - A_eff) <= 0` or Descartes violation).
+    /// 4. Causal directional irreversibility surge (`max |ETE[i][j] - ETE[j][i]| >= 0.20` bits).
+    /// 5. Joint CSD (`ar1 >= 0.70`) co-occurring with buffer erosion (`stress >= 0.50`) on the same axis.
+    pub fn active_operator_warnings(&self) -> u8 {
+        let mut count = 0u8;
+        if self.hawkes.rho_eff_q14 >= Q14_ONE {
+            count += 1;
+        }
+        if self.rmt.upper_outliers > 0 || self.rmt.hawkes_unstable_modes > 0 {
+            count += 1;
+        }
+        if self.bifurcation.saddle_node_crossed {
+            count += 1;
+        }
+        if self.causal_flow.window_len >= BTE_MIN_WINDOW as u8
+            && self.causal_flow.max_irreversibility_q14 >= 3_277
+        {
+            count += 1;
+        }
+        if (0..NUM_FIELDS)
+            .any(|f| self.hawkes.ar1_q14[f] >= 11_469 && self.hawkes.stress_q14[f] >= 8_192)
+        {
+            count += 1;
+        }
+        count
+    }
+}
+
+/// Vault-serializable `Eq. 4c` stasis checkpoint for [`DynamicsEngine`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DynamicsStasisState {
+    /// Exact `Q1.28` Hawkes continuous-time state and ring-buffer history.
+    pub hawkes: HawkesStasisState,
+    /// Configured top-K Pearl counterfactual damper cap preserved across stasis.
+    pub pearl_top_k: u8,
+}
+
+/// End-to-end Brick 4 dynamical physics orchestrator combining `hawkes`, `rmt`, and `causal`.
+#[derive(Clone, Debug)]
+pub struct DynamicsEngine {
+    hawkes: HawkesEngine,
+    pearl_top_k: usize,
+}
+
+impl Default for DynamicsEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DynamicsEngine {
+    /// Creates a calm equilibrium engine with default `1 week` live cadence and `DEFAULT_PEARL_TOP_K`.
+    pub fn new() -> Self {
+        Self {
+            hawkes: HawkesEngine::new(),
+            pearl_top_k: DEFAULT_PEARL_TOP_K,
+        }
+    }
+
+    /// Creates a calm equilibrium engine with a custom live sampling cadence (seconds) and top-K
+    /// counterfactual Pearl damper cap.
+    pub fn with_sample_cadence_secs(cadence_secs: u64, pearl_top_k: usize) -> Self {
+        Self {
+            hawkes: HawkesEngine::with_sample_cadence_secs(cadence_secs),
+            pearl_top_k,
+        }
+    }
+
+    #[inline]
+    pub const fn hawkes(&self) -> &HawkesEngine {
+        &self.hawkes
+    }
+
+    #[inline]
+    pub const fn tick(&self) -> u64 {
+        self.hawkes.tick()
+    }
+
+    #[inline]
+    pub const fn pearl_top_k(&self) -> usize {
+        self.pearl_top_k
+    }
+
+    #[inline]
+    pub fn set_pearl_top_k(&mut self, top_k: usize) {
+        self.pearl_top_k = top_k;
+    }
+
+    /// Advances all Brick 4 physical operators in batch/hindcast mode.
+    pub fn step(&mut self, seed: &RadiantSeed, input: &HawkesInput) -> DynamicsSnapshot {
+        self.step_with_var_amplitudes(seed, input, None, None)
+    }
+
+    /// Advances all Brick 4 physical operators on a monotonic live wall clock (`now_utc_s`).
+    pub fn step_at(
+        &mut self,
+        seed: &RadiantSeed,
+        input: &HawkesInput,
+        now_utc_s: u64,
+    ) -> DynamicsSnapshot {
+        self.step_with_var_amplitudes(seed, input, None, Some(now_utc_s))
+    }
+
+    /// Bridges a calibrated Brick 3 [`EpistemicConsensus`] directly into a complete Brick 4 step.
+    pub fn step_consensus(
+        &mut self,
+        seed: &RadiantSeed,
+        consensus: &EpistemicConsensus,
+        now_utc_s: Option<u64>,
+    ) -> DynamicsSnapshot {
+        let input = HawkesInput::from_consensus(consensus, now_utc_s.unwrap_or(0));
+        self.step_with_var_amplitudes(seed, &input, None, now_utc_s)
+    }
+
+    /// Advances the dynamical engine with optional explicit 80-variable activation amplitudes for
+    /// Eq. 16 Pearl `do(Damper)` ranking and optional live wall-clock timestamp.
+    pub fn step_with_var_amplitudes(
+        &mut self,
+        seed: &RadiantSeed,
+        input: &HawkesInput,
+        var_amplitudes_q14: Option<&[i32; NUM_CANONICAL_VARS]>,
+        now_utc_s: Option<u64>,
+    ) -> DynamicsSnapshot {
+        let hawkes = match now_utc_s {
+            Some(ts) => self.hawkes.step_at(seed, input, ts),
+            None => self.hawkes.step(seed, input),
+        };
+        let rmt = compute_rmt_from_hawkes_step(seed, &hawkes);
+        let causal_flow = compute_causal_flow_from_hawkes(&hawkes);
+        let bifurcation = compute_bifurcation_from_hawkes(&hawkes);
+
+        let dampers = if self.pearl_top_k == 0 {
+            Vec::new()
+        } else {
+            let projected;
+            let amps = match var_amplitudes_q14 {
+                Some(explicit) => explicit,
+                None => {
+                    projected = project_field_state_to_var_amplitudes(
+                        seed,
+                        &hawkes.excitation_q14,
+                        &hawkes.stress_q14,
+                    );
+                    &projected
+                }
+            };
+            evaluate_pearl_do_dampers_weighted(seed, amps, &hawkes.stress_q14, self.pearl_top_k)
+        };
+
+        DynamicsSnapshot {
+            hawkes,
+            rmt,
+            causal_flow,
+            bifurcation,
+            dampers,
+        }
+    }
+
+    /// Exports an exact `Q1.28` stasis checkpoint (`Eq. 4c`).
+    pub fn export_stasis(&self, now_utc_s: u64) -> DynamicsStasisState {
+        DynamicsStasisState {
+            hawkes: self.hawkes.export_stasis(now_utc_s),
+            pearl_top_k: self.pearl_top_k.min(u8::MAX as usize) as u8,
+        }
+    }
+
+    /// Restores from an `Eq. 4c` stasis checkpoint with exact continuous-time semigroup propagation
+    /// across `wake_utc_s - saved_utc_s`, returning elapsed stasis duration `dt_stasis_q14`.
+    pub fn restore_from_stasis(
+        &mut self,
+        seed: &RadiantSeed,
+        st: &DynamicsStasisState,
+        wake_utc_s: u64,
+    ) -> i32 {
+        self.pearl_top_k = st.pearl_top_k as usize;
+        self.hawkes
+            .restore_from_stasis(seed, &st.hawkes, wake_utc_s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ingest::{EpistemicBloc, IngestPipeline, RawClaim, SourceTier};
+    use crate::ontology::taxonomy::FieldId;
+
+    #[test]
+    fn brick3_to_brick4_calm_noise_and_c_leo_relief_stays_subcritical() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_750_000_000);
+        let mut ingest = IngestPipeline::new();
+        let mut engine = DynamicsEngine::new();
+
+        let batch = vec![
+            RawClaim {
+                source_id: "isro_feed".into(),
+                host: "isro.gov.in".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::AsiaPacific,
+                timestamp_epoch: 1_750_000_500,
+                text: "ISRO reusable orbital rocket cuts LEO payload launch cost to $140/kg".into(),
+            },
+            RawClaim {
+                source_id: "esa_feed".into(),
+                host: "esa.int".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::NorthAtlantic,
+                timestamp_epoch: 1_750_000_500,
+                text: "ESA confirms reusable orbital booster drops low Earth orbit launch cost to $140 per kg".into(),
+            },
+            RawClaim {
+                source_id: "sport_noise".into(),
+                host: "sports.invalid".into(),
+                tier: SourceTier::OpenWebSocial,
+                bloc: EpistemicBloc::IndependentWire,
+                timestamp_epoch: 1_750_000_500,
+                text: "Manchester United wins 3-1 in Premier League derby with late penalty goal".into(),
+            },
+        ];
+
+        let consensus = ingest.process_batch(&seed, &batch);
+        assert_eq!(consensus.rejected_noise_count, 1);
+        assert!(consensus.consensus_shock_q14 < 0);
+
+        let snap = engine.step_consensus(&seed, &consensus, Some(1_750_000_500));
+        assert!(
+            snap.hawkes.excitation_q14[FieldId::AiSpace.index()] < 0,
+            "beneficial C_LEO drop must create negative refractory cushion on AiSpace"
+        );
+        assert!(
+            snap.hawkes.rho_eff_q14 < 11_469,
+            "calm + C_LEO relief must stay strictly subcritical: rho={}",
+            snap.hawkes.rho_eff_q14
+        );
+        assert!(!snap.bifurcation.saddle_node_crossed);
+        assert_eq!(snap.rmt.upper_outliers, 0);
+        assert!(snap.dampers.is_empty());
+        assert_eq!(snap.active_operator_warnings(), 0);
+    }
+
+    #[test]
+    fn brick3_to_brick4_sustained_crisis_activates_operators_and_pearl_dampers() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_750_000_000);
+        let mut ingest = IngestPipeline::new();
+        let mut engine = DynamicsEngine::new();
+
+        // Feed corroborated systemic banking & sovereign liquidity shock from Brick 3 first.
+        let crisis_batch = vec![
+            RawClaim {
+                source_id: "bis_wire".into(),
+                host: "bis.org".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::NorthAtlantic,
+                timestamp_epoch: 1_750_001_000,
+                text: "Interbank liquidity freezes as sovereign bond yields spike 450 bps amid banking panic".into(),
+            },
+            RawClaim {
+                source_id: "pboc_wire".into(),
+                host: "pbc.gov.cn".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::AsiaPacific,
+                timestamp_epoch: 1_750_001_000,
+                text: "Central banks report acute interbank liquidity freeze and 450 bps sovereign yield surge".into(),
+            },
+        ];
+        let cons = ingest.process_batch(&seed, &crisis_batch);
+        assert!(cons.accepted_count == 2 && cons.corroborated);
+
+        let mut last = engine.step_consensus(&seed, &cons, None);
+        let rho_initial = last.hawkes.rho_eff_q14;
+
+        // Sustain escalating banking + energy stress across 16 weekly steps.
+        let mut shock = [0i32; NUM_FIELDS];
+        shock[FieldId::EconomyMonetary.index()] = 18_000;
+        shock[FieldId::EnergyMaterials.index()] = 14_000;
+        let inp = HawkesInput::from_shocks(shock, [0; NUM_FIELDS], 0);
+        for _ in 0..15 {
+            last = engine.step(&seed, &inp);
+        }
+
+        assert_eq!(last.causal_flow.window_len as usize, 16);
+        assert!(
+            last.hawkes.rho_eff_q14 > rho_initial,
+            "sustained stress must raise effective Hawkes spectral radius"
+        );
+        assert!(
+            last.hawkes.stress_q14[FieldId::EconomyMonetary.index()] > 8_192,
+            "Economy buffer erosion must exceed 0.50"
+        );
+        assert!(
+            !last.dampers.is_empty(),
+            "projected Pearl counterfactual dampers must activate under crisis"
+        );
+        assert!(
+            last.dampers[0].field == FieldId::EconomyMonetary
+                || last.dampers[0].field == FieldId::EnergyMaterials,
+            "top damper must target Economy or Energy crisis axes: {:?}",
+            last.dampers[0]
+        );
+        assert!(
+            last.active_operator_warnings() >= 1,
+            "sustained crisis must trigger multi-operator warning flags"
+        );
+
+        // Explicit variable-level activation (Banking V12) must surface D15 Swap Lines #1.
+        let mut explicit_vars = [0i32; NUM_CANONICAL_VARS];
+        explicit_vars[12] = 20_000;
+        let explicit_snap = engine.step_with_var_amplitudes(
+            &seed,
+            &HawkesInput::zero(0),
+            Some(&explicit_vars),
+            None,
+        );
+        assert!(
+            !explicit_snap.dampers.is_empty() && explicit_snap.dampers[0].damper_var_id == 15,
+            "explicit V12 banking activation must rank D15 Swap Lines #1: {:?}",
+            explicit_snap.dampers
+        );
+    }
+
+    #[test]
+    fn dynamics_stasis_roundtrip_is_bit_exact_zero_lsb_drift() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_750_000_000);
+        let t0 = 1_750_000_000u64;
+        let t_wake = t0 + 2 * TAU0_SECS;
+        let t_next = t_wake + TAU0_SECS;
+
+        let mut shock = [0i32; NUM_FIELDS];
+        shock[FieldId::EconomyMonetary.index()] = 14_000;
+        shock[FieldId::EnergyMaterials.index()] = 10_000;
+        let inp0 = HawkesInput::from_shocks(shock, [0; NUM_FIELDS], t0);
+
+        let mut continuous = DynamicsEngine::with_sample_cadence_secs(TAU0_SECS, 3);
+        let mut stalled = DynamicsEngine::with_sample_cadence_secs(TAU0_SECS, 3);
+
+        continuous.step_at(&seed, &inp0, t0);
+        stalled.step_at(&seed, &inp0, t0);
+
+        // Export stasis from `stalled` at t0, recreate fresh engine, and wake at t0 + 2 weeks.
+        let checkpoint = stalled.export_stasis(t0);
+        let mut restored = DynamicsEngine::new();
+        let dt_stasis_q14 = restored.restore_from_stasis(&seed, &checkpoint, t_wake);
+        assert_eq!(dt_stasis_q14, 2 * Q14_ONE);
+        assert_eq!(restored.pearl_top_k(), 3);
+
+        // Advance continuous engine silently across the exact same 2-week gap.
+        continuous.step_at(&seed, &HawkesInput::zero(t_wake), t_wake);
+        assert_eq!(
+            restored.hawkes().excitation_q28(),
+            continuous.hawkes().excitation_q28(),
+            "0 LSB excitation drift required across Eq. 4c stasis"
+        );
+        assert_eq!(
+            restored.hawkes().stress_q28(),
+            continuous.hawkes().stress_q28(),
+            "0 LSB stress drift required across Eq. 4c stasis"
+        );
+
+        // Subsequent shock at t0 + 3 weeks must produce bit-identical physical snapshots.
+        let mut shock2 = [0i32; NUM_FIELDS];
+        shock2[FieldId::ClimateWaterFood.index()] = 12_000;
+        let inp2 = HawkesInput::from_shocks(shock2, [0; NUM_FIELDS], t_next);
+        let snap_cont = continuous.step_at(&seed, &inp2, t_next);
+        let snap_rest = restored.step_at(&seed, &inp2, t_next);
+        assert_eq!(
+            snap_rest.hawkes.excitation_q14,
+            snap_cont.hawkes.excitation_q14
+        );
+        assert_eq!(snap_rest.hawkes.stress_q14, snap_cont.hawkes.stress_q14);
+        assert_eq!(snap_rest.bifurcation, snap_cont.bifurcation);
+        assert_eq!(snap_rest.dampers, snap_cont.dampers);
+    }
+}
