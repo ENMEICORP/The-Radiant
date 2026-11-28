@@ -9,5 +9,6 @@ pub mod inference;
 pub mod ingest;
 pub mod math;
 pub mod ontology;
+pub mod secular;
 pub mod seed;
 pub mod vault;
