@@ -1,33 +1,38 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-11-28 10:03 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@9c8a6c9` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest` | **Working Tree**: `3 dirty`
-- **Footprint**: `22` src files, `1` integration tests, `19776` Rust lines, **`88` `#[test]`** (`84` lib + `4` integration)
+- **Generated**: `2026-11-28 11:25 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@2429b4f` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics` | **Working Tree**: `5 dirty`
+- **Footprint**: `27` src files, `1` integration tests, `24124` Rust lines, **`110` `#[test]`** (`106` lib + `4` integration)
 - **Audit Status**: **PASS (0 violations)**
 
 ## 1. Module Inventory & Impact Matrix (`used_by`)
 
 | File | Module | Lines | KB | SHA8 | Tests | Audit | Used By (Impact Blast Radius) |
 |---|---|---:|---:|---|---:|---|---|
-| `src/dynamics/causal.rs` | `crate::dynamics::causal` | 1266 | 50.9 | `37538441` | 6 | OK | *(leaf / entry)* |
-| `src/dynamics/hawkes.rs` | `crate::dynamics::hawkes` | 1236 | 50.0 | `a513f619` | 8 | OK | `src/dynamics/causal.rs`, `src/dynamics/rmt.rs` |
-| `src/dynamics/mod.rs` | `crate::dynamics` | 444 | 17.8 | `5ded75ab` | 3 | OK | `src/dynamics/causal.rs`, `src/dynamics/rmt.rs` |
+| `src/bin/benchmark.rs` | `bin::benchmark` | 776 | 30.3 | `816ddcb0` | 0 | OK | *(leaf / entry)* |
+| `src/dynamics/causal.rs` | `crate::dynamics::causal` | 1266 | 50.9 | `37538441` | 6 | OK | `src/inference/detector.rs` |
+| `src/dynamics/hawkes.rs` | `crate::dynamics::hawkes` | 1236 | 50.0 | `a513f619` | 8 | OK | `src/bin/benchmark.rs`, `src/dynamics/causal.rs`, `src/dynamics/rmt.rs`, `src/inference/mod.rs` |
+| `src/dynamics/mod.rs` | `crate::dynamics` | 444 | 17.8 | `5ded75ab` | 3 | OK | `src/bin/benchmark.rs`, `src/dynamics/causal.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs` |
 | `src/dynamics/rmt.rs` | `crate::dynamics::rmt` | 767 | 29.3 | `2037179a` | 6 | OK | *(leaf / entry)* |
+| `src/inference/calibrator.rs` | `crate::inference::calibrator` | 1183 | 49.0 | `e2cccdd2` | 6 | OK | `src/bin/benchmark.rs` |
+| `src/inference/detector.rs` | `crate::inference::detector` | 802 | 30.9 | `73e6c0e7` | 6 | OK | `src/inference/calibrator.rs` |
+| `src/inference/mod.rs` | `crate::inference` | 521 | 20.0 | `9ee183cf` | 3 | OK | `src/bin/benchmark.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs` |
+| `src/inference/regime.rs` | `crate::inference::regime` | 1065 | 41.5 | `8cda889a` | 7 | OK | `src/inference/calibrator.rs`, `src/inference/detector.rs` |
 | `src/ingest/clean.rs` | `crate::ingest::clean` | 864 | 25.2 | `5f6e8604` | 4 | OK | *(leaf / entry)* |
-| `src/ingest/mod.rs` | `crate::ingest` | 98 | 3.8 | `08aa5236` | 1 | OK | `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs` |
+| `src/ingest/mod.rs` | `crate::ingest` | 98 | 3.8 | `08aa5236` | 1 | OK | `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/inference/mod.rs` |
 | `src/ingest/quant_parser.rs` | `crate::ingest::quant_parser` | 864 | 28.3 | `d100f7f0` | 4 | OK | *(leaf / entry)* |
 | `src/ingest/truth_discovery.rs` | `crate::ingest::truth_discovery` | 1444 | 53.7 | `ae963425` | 5 | OK | *(leaf / entry)* |
-| `src/lib.rs` | `crate` | 12 | 0.4 | `1279102d` | 0 | OK | *(leaf / entry)* |
+| `src/lib.rs` | `crate` | 13 | 0.4 | `8652af76` | 0 | OK | *(leaf / entry)* |
 | `src/main.rs` | `bin::main` | 3 | 0.1 | `840508f9` | 0 | OK | *(leaf / entry)* |
-| `src/math/fixed.rs` | `crate::math::fixed` | 866 | 28.9 | `8e1b9e50` | 7 | OK | `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
-| `src/math/linalg.rs` | `crate::math::linalg` | 801 | 28.1 | `67cd292a` | 5 | SIMD(5) | `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/rmt.rs`, `src/ingest/truth_discovery.rs` |
-| `src/math/mod.rs` | `crate::math` | 3 | 0.0 | `c74bf284` | 0 | OK | `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
-| `src/math/spinor.rs` | `crate::math::spinor` | 834 | 27.1 | `2d16d856` | 5 | SIMD(4) | `src/ingest/truth_discovery.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs` |
+| `src/math/fixed.rs` | `crate::math::fixed` | 866 | 28.9 | `8e1b9e50` | 7 | OK | `src/bin/benchmark.rs`, `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
+| `src/math/linalg.rs` | `crate::math::linalg` | 801 | 28.9 | `485a6b37` | 5 | SIMD(5) | `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/rmt.rs`, `src/ingest/truth_discovery.rs` |
+| `src/math/mod.rs` | `crate::math` | 3 | 0.0 | `c74bf284` | 0 | OK | `src/bin/benchmark.rs`, `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
+| `src/math/spinor.rs` | `crate::math::spinor` | 834 | 27.1 | `2d16d856` | 5 | SIMD(4) | `src/bin/benchmark.rs`, `src/ingest/truth_discovery.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs` |
 | `src/ontology/mechanisms.rs` | `crate::ontology::mechanisms` | 3906 | 86.4 | `1e940db7` | 5 | OK | `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs` |
-| `src/ontology/mod.rs` | `crate::ontology` | 2 | 0.0 | `41f38888` | 0 | OK | `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/ontology/mechanisms.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
-| `src/ontology/taxonomy.rs` | `crate::ontology::taxonomy` | 1582 | 53.1 | `c3de3b28` | 7 | OK | `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/ontology/mechanisms.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
+| `src/ontology/mod.rs` | `crate::ontology` | 2 | 0.0 | `41f38888` | 0 | OK | `src/bin/benchmark.rs`, `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/ontology/mechanisms.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
+| `src/ontology/taxonomy.rs` | `crate::ontology::taxonomy` | 1582 | 53.1 | `c3de3b28` | 7 | OK | `src/bin/benchmark.rs`, `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/ontology/mechanisms.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `tests/gate1_dispatch.rs` |
 | `src/seed/codec.rs` | `crate::seed::codec` | 1058 | 35.1 | `b8ef57a8` | 4 | OK | *(leaf / entry)* |
-| `src/seed/mod.rs` | `crate::seed` | 782 | 26.6 | `32bcf169` | 3 | OK | `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/ingest/mod.rs`, `src/ingest/truth_discovery.rs`, `tests/gate1_dispatch.rs` |
+| `src/seed/mod.rs` | `crate::seed` | 782 | 26.6 | `32bcf169` | 3 | OK | `src/bin/benchmark.rs`, `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/ingest/mod.rs`, `src/ingest/truth_discovery.rs`, `tests/gate1_dispatch.rs` |
 | `src/seed/query.rs` | `crate::seed::query` | 763 | 28.8 | `af23080b` | 5 | OK | *(leaf / entry)* |
 | `src/vault/armor.rs` | `crate::vault::armor` | 1044 | 34.6 | `319bc2ff` | 6 | OK | `src/seed/codec.rs`, `src/seed/mod.rs` |
 | `src/vault/mod.rs` | `crate::vault` | 1 | 0.0 | `e110536e` | 0 | OK | `src/seed/codec.rs`, `src/seed/mod.rs` |
@@ -39,6 +44,10 @@
 - **`src/dynamics/hawkes.rs`**: `struct HawkesInput`, `fn zero`, `fn from_shocks`, `fn from_consensus`, `fn has_activity`, `struct CsdMetrics`, `struct HawkesStepOutput`, `struct HawkesStasisState`, `struct HawkesEngine`, `fn new`, `fn with_sample_cadence_secs`, `fn tick`, `fn excitation_q28`, `fn excitation_q14`, `fn stress_q28`, `fn stress_q14`, `fn history_len`, `fn step`, `fn step_at`, `fn export_stasis`, `fn restore_from_stasis`, `fn field_relaxation_rates_q14`, `fn baseline_mu_q14`, `fn evolve_free_state_q28` *(+4 more)*
 - **`src/dynamics/mod.rs`**: `struct DynamicsSnapshot`, `fn active_operator_warnings`, `struct DynamicsStasisState`, `struct DynamicsEngine`, `fn new`, `fn with_sample_cadence_secs`, `fn hawkes`, `fn tick`, `fn pearl_top_k`, `fn set_pearl_top_k`, `fn step`, `fn step_at`, `fn step_consensus`, `fn step_with_var_amplitudes`, `fn export_stasis`, `fn restore_from_stasis`
 - **`src/dynamics/rmt.rs`**: `struct SpectralRmtSnapshot`, `fn compute_rmt_from_hawkes_step`, `fn compute_residual_rmt_spectrum`, `fn solve_structural_residuals_q14`, `fn finite_sample_mp_tw_edges_q14`, `fn icbrt_u128`
+- **`src/inference/calibrator.rs`**: `struct OperatorMask`, `struct FieldCalibrationState`, `struct CalibratorSnapshot`, `struct CalibratorStasisState`, `fn brier_score_q14`, `fn capped_log_loss_q14`, `fn compute_epistemic_rupture_std_q14`, `struct OnlineCalibrator`, `fn from_seed`, `fn expert_weights_q14`, `fn pav4_tilt_q14`, `fn pav4_fisher_q14`, `fn halve_fisher_precisions`, `fn propagate_blind_stasis`, `fn export_stasis`, `fn restore_from_stasis`, `fn active_weights_q14`, `fn step`, `fn observe_outcome`
+- **`src/inference/detector.rs`**: `enum GateVerdict`, `fn label`, `struct FieldDetectorState`, `struct DetectorSnapshot`, `struct DetectorStasisState`, `fn compute_predictable_log_e_q14`, `fn compute_evt_pareto_rarity_q14`, `fn evaluate_field_operator_convergence`, `fn classify_gate_verdict`, `struct EDetector`, `fn new`, `fn tick`, `fn log_sr_q14`, `fn log_cusum_q14`, `fn propagate_blind_stasis`, `fn export_stasis`, `fn restore_from_stasis`, `fn step`
+- **`src/inference/mod.rs`**: `struct InferenceSnapshot`, `fn field_probs_q14`, `fn field_rupture_interval_q14`, `struct InferenceStasisState`, `fn consensus_confidence_q14`, `struct InferenceEngine`, `fn from_seed`, `fn with_mask`, `fn tick`, `fn mask`, `fn set_mask`, `fn regime`, `fn detector`, `fn calibrator`, `fn halve_fisher_precisions`, `fn step_dynamics`, `fn step_consensus`, `fn observe_outcome`, `fn observe_all_outcomes`, `fn export_stasis`, `fn restore_from_stasis`
+- **`src/inference/regime.rs`**: `fn round_div_i128`, `enum RegimeId`, `fn from_u8`, `fn index`, `fn label`, `struct RegimeStepConfig`, `struct FieldRegimeState`, `struct RegimeSnapshot`, `struct RegimeStasisState`, `fn enforce_law1_cap_q14`, `fn student_t4_ll_q14`, `fn regime_student_t4_ll_q14`, `fn ess_temper_q14`, `fn fsit_temper_q14`, `fn dirichlet_prob_std_q14`, `fn seed_prior_logprobs_q14`, `fn compute_field_z_q14`, `fn compute_algebraic_barrier_q14`, `struct RegimeFilter`, `fn from_seed`, `fn tick`, `fn probs_q28`, `fn n_eff_q14`, `fn prev_z_q14` *(+5 more)*
 - **`src/ingest/clean.rs`**: `enum NoiseCategory`, `enum NoiseVerdict`, `fn is_pass`, `struct EpistemicDensity`, `fn truncate_word_boundary`, `fn clean_clause`, `fn classify_noise`, `fn score_epistemic_density`
 - **`src/ingest/mod.rs`**: `struct IngestPipeline`, `fn new`, `fn process_batch`
 - **`src/ingest/quant_parser.rs`**: `enum QuantUnit`, `struct QuantMeasurement`, `struct QuantReport`, `fn empty`, `fn extract_quantities`
@@ -55,6 +64,7 @@
 
 ## 3. Recent Sealed History
 
+- `2429b4f feat(brick-4): complete pure-integer BTE-P2, subcritical Pearl/Szegedy, Faddeev-LeVerrier & DynamicsEngine (88/88 green)`
 - `9c8a6c9 feat(brick-4a-4b): add exact Ogata Q1.28 inhibitory Hawkes & residual-conditioned RMT/BBP/CMS (79/79 green)`
 - `375f0da feat(brick-3): seal sovereign ingest pipeline (clean/NoiseShield, zero-geo quant_parser, Eq.18 Sylvester/Ville TruthLedger)`
 - `cb4ec58 chore(ledger): add automated architectural ledger, orphan detector & reverse-dep auditor`

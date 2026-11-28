@@ -5,6 +5,7 @@
 //! Zero GPU | Zero LLM | Zero Floats in Core Math | Zero C/ASM Toolchain
 
 pub mod dynamics;
+pub mod inference;
 pub mod ingest;
 pub mod math;
 pub mod ontology;
