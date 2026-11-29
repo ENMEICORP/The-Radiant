@@ -1,7 +1,7 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-11-29 08:57 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@540b22e` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis` | **Working Tree**: `5 dirty`
+- **Generated**: `2026-11-29 09:02 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@69fcaf9` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp` | **Working Tree**: `3 dirty`
 - **Footprint**: `36` src files, `1` integration tests, `35115` Rust lines, **`150` `#[test]`** (`146` lib + `4` integration)
 - **Audit Status**: **PASS (0 violations)**
 
@@ -82,9 +82,9 @@
 
 ## 3. Recent Sealed History
 
+- `69fcaf9 feat(brick-8a-c): complete pure-integer BFP-1/RF/UI (Eq.27/28), 56-feed Lindley EIG Sentinel (Eq.29) & closed-loop orchestrator (150/150 green)`
 - `540b22e feat(brick-7): complete pure-integer Eq.12/17 audit, crash-tolerant RS vault state, Gen0Anchor chrysalis & Godzilla-Tail envelope (138/138 green)`
 - `5358a4a feat(brick-7): complete pure-integer Eq.12/17 audit, crash-tolerant RS vault state, Gen0Anchor chrysalis & Godzilla-Tail envelope (138/138 green)`
 - `48d6763 feat(brick-6): complete pure-integer Eq.26 Mori-Zwanzig multi-horizon cones, Eq.22 Wright/Kardashev/Law-0 calculus & SecularEngine (125/125 green)`
 - `471bf93 feat(brick-6): complete pure-integer Eq.26 Mori-Zwanzig multi-horizon cones, Eq.22 Wright/Kardashev/Law-0 calculus & SecularEngine (125/125 green)`
 - `165c231 feat(brick-5): complete pure-integer GVB-FSIT, Shiryaev-Roberts E-Detector, Fixed-Share Hedge, PAV-4 Calibeating & OOS ablation benchmark (110/110 green)`
-- `2429b4f feat(brick-4): complete pure-integer BTE-P2, subcritical Pearl/Szegedy, Faddeev-LeVerrier & DynamicsEngine (88/88 green)`
