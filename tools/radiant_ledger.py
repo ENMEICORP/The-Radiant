@@ -36,13 +36,17 @@ def run_git(*args: str) -> str:
     return res.stdout.strip()
 
 
+_RUST_LEX_RE = re.compile(
+    r'//[^\n]*'
+    r'|/\*[\s\S]*?\*/'
+    r'|b?r(#*)"[\s\S]*?"\1'
+    r'|b?"(?:\\.|[^"\\])*"'
+    r"|b?'(?:\\.|[^'\\])'"
+)
+
+
 def strip_comments_and_strings(src: str) -> str:
-    out = []
-    for ln in src.splitlines():
-        s = re.sub(r"//.*", "", ln)
-        s = re.sub(r'"(?:\\.|[^"\\])*"', '""', s)
-        out.append(s)
-    return "\n".join(out)
+    return _RUST_LEX_RE.sub(lambda m: "\n" * m.group(0).count("\n"), src)
 
 
 def rel_posix(p: Path) -> str:
