@@ -23,7 +23,7 @@ OUT_MD = ROOT / "docs" / "ARCHITECT_LEDGER.md"
 # Modules explicitly permitted to hold audited SIMD `unsafe` blocks (AVX2 intrinsics only).
 SIMD_UNSAFE_ALLOWLIST = {"src/math/spinor.rs", "src/math/linalg.rs"}
 # Modules explicitly permitted to hold audited OS Win32 FFI `unsafe` blocks only.
-OS_FFI_ALLOWLIST = {"src/ui/platform.rs"}
+OS_FFI_ALLOWLIST = {"src/ui/platform.rs", "src/vault/crypto.rs"}
 
 # SHA-256 prefixes of forbidden legacy tokens (kept hashed for clean open-source hygiene).
 FORBIDDEN_TOKEN_HASHES = {

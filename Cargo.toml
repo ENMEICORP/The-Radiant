@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 default-run = "the-radiant"
 
+[[bin]]
+name = "forge_seed"
+path = "src/bin/forge_seed.rs"
+required-features = ["forge"]
+
 [features]
 default = []
 forge = ["dep:flate2"]
