@@ -12,4 +12,5 @@ pub mod ontology;
 pub mod secular;
 pub mod seed;
 pub mod sensor;
+pub mod ui;
 pub mod vault;

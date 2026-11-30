@@ -22,6 +22,8 @@ OUT_MD = ROOT / "docs" / "ARCHITECT_LEDGER.md"
 
 # Modules explicitly permitted to hold audited SIMD `unsafe` blocks (AVX2 intrinsics only).
 SIMD_UNSAFE_ALLOWLIST = {"src/math/spinor.rs", "src/math/linalg.rs"}
+# Modules explicitly permitted to hold audited OS Win32 FFI `unsafe` blocks only.
+OS_FFI_ALLOWLIST = {"src/ui/platform.rs"}
 
 # SHA-256 prefixes of forbidden legacy tokens (kept hashed for clean open-source hygiene).
 FORBIDDEN_TOKEN_HASHES = {
@@ -138,7 +140,7 @@ def audit_file(p: Path) -> dict:
     has_float = bool(re.search(r"\b(f32|f64)\b", rt_clean) or re.search(r"\d+\.\d+", rt_clean))
     unsafe_cnt = len(re.findall(r"\bunsafe\b", clean))
     rp = rel_posix(p)
-    unsafe_flag = unsafe_cnt > 0 and rp not in SIMD_UNSAFE_ALLOWLIST
+    unsafe_flag = unsafe_cnt > 0 and rp not in SIMD_UNSAFE_ALLOWLIST and rp not in OS_FFI_ALLOWLIST
     sha8 = hashlib.sha256(raw).hexdigest()[:8]
     return {
         "path": rp,
@@ -228,7 +230,8 @@ def main() -> int:
         elif r["unsafe_flag"]:
             aud = "UNSAFE!"
         elif r["unsafe_cnt"] > 0:
-            aud = f"SIMD({r['unsafe_cnt']})"
+            tag = "FFI" if r["path"] in OS_FFI_ALLOWLIST else "SIMD"
+            aud = f"{tag}({r['unsafe_cnt']})"
         impact = sorted(u for u in used_by.get(r["mod"], set()) if u != r["path"])
         impact_str = ", ".join(f"`{x}`" for x in impact) if impact else "*(leaf / entry)*"
         md.append(

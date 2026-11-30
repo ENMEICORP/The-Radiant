@@ -5,3 +5,9 @@
 
 __pycache__/
 *.pyc
+tools/__pycache__/
+*.rdt
+*.seed
+*.seed.enc
+data/
+private_seeds/
