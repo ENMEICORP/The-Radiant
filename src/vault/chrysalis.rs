@@ -31,13 +31,18 @@ use crate::ontology::taxonomy::NUM_FIELDS;
 use crate::seed::{NUM_REGIMES, RadiantSeed, SeedError};
 use crate::vault::armor::{
     ArmorError, ArmorSuperblock, ChrysalisPhase, EncodedSuperFrame, HealReport, MAX_VAULT_BYTES,
-    SECTOR_SIZE, SUPERBLOCK_SIZE, SUPERFRAME_DIR_BYTES, SUPERFRAME_TOTAL_SECTORS, TAIL_TMR_SIZE,
-    TailAnchor,
+    SECTOR_SIZE, SUPERBLOCK_SIZE, SUPERFRAME_DIR_BYTES, SUPERFRAME_PAYLOAD_CAP,
+    SUPERFRAME_TOTAL_SECTORS, TAIL_TMR_SIZE, TailAnchor,
 };
 use crate::vault::audit::{
     AUTO_AUDIT_MOLT_THRESH_Q40, BettingPromotionReport, MIN_BETTING_EPISODES, PROMO_DELTA0_Q14,
     PROMO_E_THRESH_AUTO_AUDIT_Q14, PROMO_E_THRESH_Q14, StratifiedVitterCoreset,
     evaluate_brier_betting_promotion,
+};
+use crate::vault::crypto::{
+    CryptoError, SecretBytes, hash_executable_prefix, is_binary_bound_envelope,
+    is_encrypted_envelope, open_binary_bound_envelope, open_encrypted_envelope,
+    seal_binary_bound_envelope, zeroize_bytes,
 };
 use crate::vault::state::VaultStateError;
 
@@ -60,6 +65,16 @@ const GEN0_LOGODDS_MIN_BAND_Q14: i32 = 1_024;
 
 /// Seed SuperFrame armor flags tag (`'S'`).
 pub const SEED_SUPERFRAME_FLAGS: u32 = 0x53;
+/// SuperFrame flags for a binary-bound (`RDT_BND1`) zero-prompt encrypted seed.
+pub const SEED_BOUND_SUPERFRAME_FLAGS: u32 = SEED_SUPERFRAME_FLAGS | 0x0100;
+
+/// Encryption / packaging mode detected inside an attached Godzilla-Tail seed payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeedTailMode {
+    PublicPlaintext,
+    BinaryBound,
+    PassphraseEncrypted,
+}
 
 /// Errors emitted by Chrysalis self-evolution, Godzilla envelope I/O, or atomic molt operations.
 #[derive(Debug)]
@@ -72,6 +87,7 @@ pub enum ChrysalisError {
     SupercriticalBaseGenome { rho_q14: i32 },
     NoTailAttached,
     CorruptStagedImage(&'static str),
+    Crypto(CryptoError),
 }
 
 impl From<io::Error> for ChrysalisError {
@@ -95,6 +111,12 @@ impl From<SeedError> for ChrysalisError {
 impl From<VaultStateError> for ChrysalisError {
     fn from(e: VaultStateError) -> Self {
         Self::VaultState(e)
+    }
+}
+
+impl From<CryptoError> for ChrysalisError {
+    fn from(e: CryptoError) -> Self {
+        Self::Crypto(e)
     }
 }
 
@@ -647,23 +669,64 @@ pub fn append_raw_vault_sectors(
     let sb_bytes = layout.superblock.to_bytes();
     let tail_tmr = layout.anchor.encode_tmr();
 
-    let mut f = OpenOptions::new().read(true).write(true).open(bin_path)?;
-    // Step 1: Write new 4 KiB sectors + trailing 3x TMR TailAnchor at new EOF, then fsync.
-    f.seek(SeekFrom::Start(append_offset))?;
+    // Fast path: direct in-place append when file is not image-locked by the host OS.
+    if let Ok(mut f) = OpenOptions::new().read(true).write(true).open(bin_path) {
+        // Step 1: Write new 4 KiB sectors + trailing 3x TMR TailAnchor at new EOF, then fsync.
+        f.seek(SeekFrom::Start(append_offset))?;
+        for sec in new_sectors {
+            f.write_all(sec)?;
+        }
+        f.write_all(&tail_tmr)?;
+        f.sync_all()?;
+
+        // Step 2: Update 3x TMR ArmorSuperblock with updated vault_bytes, then fsync.
+        f.seek(SeekFrom::Start(layout.anchor.superblock_offset))?;
+        for _ in 0..3 {
+            f.write_all(&sb_bytes)?;
+        }
+        f.sync_all()?;
+
+        return Ok(layout);
+    }
+
+    // Live-executable fallback (Win32 ERROR_SHARING_VIOLATION / Linux ETXTBSY):
+    // Stage updated binary into `.radiant.tomb`, verify tail, and atomically rename-swap.
+    let mut prefix = vec![0u8; append_offset as usize];
+    {
+        let mut src_f = File::open(bin_path)?;
+        src_f.read_exact(&mut prefix)?;
+    }
+    let sb_off = layout.anchor.superblock_offset as usize;
+    for copy_i in 0..3 {
+        let off = sb_off + copy_i * SUPERBLOCK_SIZE;
+        prefix[off..off + SUPERBLOCK_SIZE].copy_from_slice(&sb_bytes);
+    }
+
+    let mut staged = Vec::with_capacity(prefix.len() + (add_bytes as usize) + TAIL_TMR_SIZE);
+    staged.extend_from_slice(&prefix);
     for sec in new_sectors {
-        f.write_all(sec)?;
+        staged.extend_from_slice(sec);
     }
-    f.write_all(&tail_tmr)?;
-    f.sync_all()?;
+    staged.extend_from_slice(&tail_tmr);
 
-    // Step 2: Update 3x TMR ArmorSuperblock with updated vault_bytes, then fsync.
-    f.seek(SeekFrom::Start(layout.anchor.superblock_offset))?;
-    for _ in 0..3 {
-        f.write_all(&sb_bytes)?;
+    let tomb = write_tomb_checkpoint(bin_path, &staged)?;
+    let old = sidecar_path(bin_path, ".radiant.old");
+    let _ = fs::remove_file(&old);
+    if bin_path.exists() {
+        fs::rename(bin_path, &old)?;
     }
-    f.sync_all()?;
+    if let Err(e) = fs::rename(&tomb, bin_path) {
+        if old.exists() && !bin_path.exists() {
+            let _ = fs::rename(&old, bin_path);
+        }
+        return Err(ChrysalisError::Io(e));
+    }
+    // Succeeds immediately on Linux; on Windows cleaned automatically at next startup.
+    let _ = fs::remove_file(&old);
 
-    Ok(layout)
+    locate_self_tail(bin_path)?.ok_or(ChrysalisError::CorruptStagedImage(
+        "post-swap executable failed tail verification",
+    ))
 }
 
 // =========================================================================
@@ -747,6 +810,242 @@ pub fn commit_atomic_self_molt(
     }
     if let Err(e) = fs::rename(&tomb, target_exe) {
         // Rollback cleanly if swap failed.
+        if old.exists() && !target_exe.exists() {
+            let _ = fs::rename(&old, target_exe);
+        }
+        return Err(ChrysalisError::Io(e));
+    }
+    let _ = fs::remove_file(&old);
+    cleanup_stale_sidecars(target_exe);
+
+    locate_self_tail(target_exe)?.ok_or(ChrysalisError::CorruptStagedImage(
+        "post-molt executable failed tail verification",
+    ))
+}
+
+/// Encodes an arbitrary byte payload (`RDT_SD01`, `RDT_BND1`, or `RDT_ENC1`) into one or more
+/// `2D-RS(255,223) + TMR` SuperFrames.
+pub fn encode_raw_armored_frames(
+    payload: &[u8],
+    base_seq: u64,
+    flags: u32,
+) -> Result<Vec<EncodedSuperFrame>, ChrysalisError> {
+    if payload.is_empty() {
+        return Err(ChrysalisError::Seed(SeedError::EmptyPayload));
+    }
+    let mut frames = Vec::with_capacity(payload.len().div_ceil(SUPERFRAME_PAYLOAD_CAP).max(1));
+    for (idx, chunk) in payload.chunks(SUPERFRAME_PAYLOAD_CAP).enumerate() {
+        let seq =
+            base_seq.saturating_add((idx as u64).saturating_mul(SUPERFRAME_TOTAL_SECTORS as u64));
+        frames.push(EncodedSuperFrame::encode(chunk, seq, flags)?);
+    }
+    Ok(frames)
+}
+
+/// Heals and decodes one or more `2D-RS(255,223) + TMR` SuperFrames into the exact payload bytes.
+pub fn decode_raw_armored_frames(
+    frames: &mut [EncodedSuperFrame],
+) -> Result<(Vec<u8>, Vec<HealReport>), ChrysalisError> {
+    if frames.is_empty() {
+        return Err(ChrysalisError::Seed(SeedError::EmptyPayload));
+    }
+    let mut reports = Vec::with_capacity(frames.len());
+    let mut raw = Vec::new();
+    for frame in frames.iter_mut() {
+        let report = frame.verify_and_heal()?;
+        let payload = frame.decode_payload()?;
+        reports.push(report);
+        raw.extend_from_slice(&payload);
+    }
+    Ok((raw, reports))
+}
+
+/// Computes the exact executable prefix BLAKE3 digest matching `hash_executable_prefix`.
+fn digest_static_bin_slice(static_bin: &[u8]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new_derive_key("THE RADIANT EXECUTABLE CODE DIGEST v1");
+    hasher.update(static_bin);
+    *hasher.finalize().as_bytes()
+}
+
+/// Assembles a zero-prompt binary-bound (`RDT_BND1`) Godzilla-Tail single-binary image:
+/// the `RDT_SD01` seed is AEAD-encrypted (`ChaCha20-Poly1305`) to `BLAKE3(static_bin)` +
+/// `release_seal`, then wrapped inside `2D-RS(255,223) + TMR` SuperFrames with zero plaintext
+/// left in the executable image.
+pub fn assemble_godzilla_image_bound(
+    static_bin: &[u8],
+    seed: &RadiantSeed,
+    vault_sectors: &[[u8; SECTOR_SIZE]],
+    phase: ChrysalisPhase,
+    epoch_audits: u64,
+    release_seal: &[u8; 32],
+) -> Result<Vec<u8>, ChrysalisError> {
+    let vault_bytes = (vault_sectors.len() as u64).saturating_mul(SECTOR_SIZE as u64);
+    if vault_bytes > MAX_VAULT_BYTES {
+        return Err(ChrysalisError::Armor(ArmorError::VaultCapReached {
+            current: 0,
+            attempted: vault_bytes,
+            cap: MAX_VAULT_BYTES,
+        }));
+    }
+
+    let code_digest = digest_static_bin_slice(static_bin);
+    let mut seed_plain = seed.to_bytes();
+    let envelope = seal_binary_bound_envelope(&seed_plain, &code_digest, release_seal)?;
+    zeroize_bytes(&mut seed_plain);
+
+    let env_digest = *blake3::hash(&envelope).as_bytes();
+    let frames = encode_raw_armored_frames(&envelope, 0, SEED_BOUND_SUPERFRAME_FLAGS)?;
+    let seed_len = (frames.len() as u64).saturating_mul(SUPERFRAME_DISK_BYTES);
+    let static_end = static_bin.len() as u64;
+    let superblock_offset = static_end;
+    let frames_offset = superblock_offset + (SUPERBLOCK_SIZE as u64 * 3) + 8;
+
+    let mut sb = ArmorSuperblock::new(seed.generation, frames_offset, seed_len, env_digest);
+    sb.vault_bytes = vault_bytes;
+    sb.chrysalis_phase = phase;
+    sb.epoch_audits = epoch_audits;
+
+    let total_tail_bytes =
+        (SUPERBLOCK_SIZE as u64 * 3) + 8 + seed_len + vault_bytes + (TAIL_TMR_SIZE as u64);
+    let anchor = TailAnchor {
+        static_binary_end: static_end,
+        superblock_offset,
+        total_tail_bytes,
+        generation: seed.generation,
+    };
+
+    let sb_bytes = sb.to_bytes();
+    let tail_tmr = anchor.encode_tmr();
+    let total_len = (static_end + total_tail_bytes) as usize;
+    let mut out = Vec::with_capacity(total_len);
+
+    out.extend_from_slice(static_bin);
+    for _ in 0..3 {
+        out.extend_from_slice(&sb_bytes);
+    }
+    out.extend_from_slice(&(frames.len() as u64).to_le_bytes());
+    for frame in &frames {
+        for d in &frame.dir_tmr {
+            out.extend_from_slice(d);
+        }
+        for s in &frame.sectors {
+            out.extend_from_slice(s);
+        }
+    }
+    for sec in vault_sectors {
+        out.extend_from_slice(sec);
+    }
+    out.extend_from_slice(&tail_tmr);
+    Ok(out)
+}
+
+/// Packs `seed` as a zero-prompt binary-bound (`RDT_BND1`) encrypted Godzilla-Tail onto
+/// `static_bin_path`, writes `output_path`, and verifies full 2D-RS + AEAD extraction.
+pub fn pack_godzilla_bound_file(
+    static_bin_path: &Path,
+    output_path: &Path,
+    seed: &RadiantSeed,
+    vault_sectors: &[[u8; SECTOR_SIZE]],
+    release_seal: &[u8; 32],
+) -> Result<AttachedTailLayout, ChrysalisError> {
+    let static_end = match locate_self_tail(static_bin_path)? {
+        Some(layout) => layout.anchor.static_binary_end as usize,
+        None => fs::metadata(static_bin_path)?.len() as usize,
+    };
+    let mut static_bin = vec![0u8; static_end];
+    {
+        let mut f = File::open(static_bin_path)?;
+        f.read_exact(&mut static_bin)?;
+    }
+
+    let img = assemble_godzilla_image_bound(
+        &static_bin,
+        seed,
+        vault_sectors,
+        ChrysalisPhase::Idle,
+        0,
+        release_seal,
+    )?;
+    {
+        let mut out = File::create(output_path)?;
+        out.write_all(&img)?;
+        out.sync_all()?;
+    }
+    let (_verified_seed, layout, _reports, mode) =
+        extract_seed_auto(output_path, release_seal, None)?;
+    if mode != SeedTailMode::BinaryBound {
+        return Err(ChrysalisError::CorruptStagedImage(
+            "expected RDT_BND1 tail mode",
+        ));
+    }
+    Ok(layout)
+}
+
+/// Heals and extracts a seed from any Godzilla-packed binary, automatically handling
+/// `RDT_BND1` (zero-prompt binary-bound AEAD), `RDT_ENC1` (passphrase AEAD), and
+/// `RDT_SD01` (public open-source plaintext). Plaintext decrypted buffers live strictly
+/// inside RAM-locked [`SecretBytes`] and are volatile-zeroized on drop.
+pub fn extract_seed_auto(
+    bin_path: &Path,
+    release_seal: &[u8; 32],
+    passphrase: Option<&[u8]>,
+) -> Result<
+    (
+        RadiantSeed,
+        AttachedTailLayout,
+        Vec<HealReport>,
+        SeedTailMode,
+    ),
+    ChrysalisError,
+> {
+    let layout = locate_self_tail(bin_path)?.ok_or(ChrysalisError::NoTailAttached)?;
+    let mut frames = read_superframes(bin_path, &layout)?;
+    let (raw_payload, reports) = decode_raw_armored_frames(&mut frames)?;
+
+    if is_binary_bound_envelope(&raw_payload) {
+        if *blake3::hash(&raw_payload).as_bytes() != layout.superblock.seed_blake3 {
+            return Err(ChrysalisError::Seed(SeedError::DigestMismatch));
+        }
+        let code_digest = hash_executable_prefix(bin_path, layout.anchor.static_binary_end)?;
+        let secret: SecretBytes =
+            open_binary_bound_envelope(&raw_payload, &code_digest, release_seal)?;
+        let seed = RadiantSeed::from_bytes(secret.as_slice())?;
+        return Ok((seed, layout, reports, SeedTailMode::BinaryBound));
+    }
+
+    if is_encrypted_envelope(&raw_payload) {
+        if *blake3::hash(&raw_payload).as_bytes() != layout.superblock.seed_blake3 {
+            return Err(ChrysalisError::Seed(SeedError::DigestMismatch));
+        }
+        let pass = passphrase.ok_or(ChrysalisError::Crypto(CryptoError::EmptyPassphrase))?;
+        let secret: SecretBytes = open_encrypted_envelope(&raw_payload, pass)?;
+        let seed = RadiantSeed::from_bytes(secret.as_slice())?;
+        return Ok((seed, layout, reports, SeedTailMode::PassphraseEncrypted));
+    }
+
+    let seed = RadiantSeed::from_bytes(&raw_payload)?;
+    if seed.blake3_digest() != layout.superblock.seed_blake3 {
+        return Err(ChrysalisError::Seed(SeedError::DigestMismatch));
+    }
+    Ok((seed, layout, reports, SeedTailMode::PublicPlaintext))
+}
+
+/// Crash-safe atomic self-molt supporting `RDT_BND1`, `RDT_ENC1`, and `RDT_SD01` images.
+pub fn commit_atomic_self_molt_auto(
+    target_exe: &Path,
+    staged_image: &[u8],
+    release_seal: &[u8; 32],
+    passphrase: Option<&[u8]>,
+) -> Result<AttachedTailLayout, ChrysalisError> {
+    let tomb = write_tomb_checkpoint(target_exe, staged_image)?;
+    let _ = extract_seed_auto(&tomb, release_seal, passphrase)?;
+
+    let old = sidecar_path(target_exe, ".radiant.old");
+    let _ = fs::remove_file(&old);
+    if target_exe.exists() {
+        fs::rename(target_exe, &old)?;
+    }
+    if let Err(e) = fs::rename(&tomb, target_exe) {
         if old.exists() && !target_exe.exists() {
             let _ = fs::rename(&old, target_exe);
         }
@@ -1043,5 +1342,121 @@ mod tests {
 
         let _ = fs::remove_file(&src_bin);
         let _ = fs::remove_file(&packed);
+    }
+
+    #[test]
+    fn godzilla_binary_bound_pack_heal_and_code_tamper_rejection() {
+        let base_path = unique_temp_path("bnd_base");
+        let packed_path = unique_temp_path("bnd_packed");
+        let _ = fs::remove_file(&base_path);
+        let _ = fs::remove_file(&packed_path);
+
+        let fake_exe = vec![0x90u8; 16_384];
+        fs::write(&base_path, &fake_exe).unwrap();
+
+        let mut seed = RadiantSeed::from_canonical_mechanisms(1_796_000_000);
+        seed.seal_gen0_anchor();
+        let seal = crate::vault::crypto::compile_time_release_seal();
+
+        let layout = pack_godzilla_bound_file(&base_path, &packed_path, &seed, &[], &seal).unwrap();
+        let disk = fs::read(&packed_path).unwrap();
+
+        // Zero plaintext `RDT_SD01` magic anywhere inside the packed executable!
+        assert!(
+            !disk.windows(8).any(|w| w == b"RDT_SD01"),
+            "plaintext RDT_SD01 magic must NEVER appear in binary-bound Godzilla executable"
+        );
+
+        // Corrupt 4 bytes inside the armored ciphertext SuperFrame -> 2D-RS heals & AEAD still opens!
+        let mut healed_img = disk.clone();
+        let corrupt_off = layout.superblock.seed_offset as usize + (SUPERBLOCK_SIZE * 4) + 128;
+        if corrupt_off + 4 < healed_img.len() {
+            healed_img[corrupt_off] ^= 0xFF;
+            healed_img[corrupt_off + 1] ^= 0xAA;
+            healed_img[corrupt_off + 2] ^= 0x55;
+            healed_img[corrupt_off + 3] ^= 0x33;
+        }
+        fs::write(&packed_path, &healed_img).unwrap();
+        let (opened_seed, _l2, _rep, mode) = extract_seed_auto(&packed_path, &seal, None).unwrap();
+        assert_eq!(mode, SeedTailMode::BinaryBound);
+        assert_eq!(opened_seed.blake3_digest(), seed.blake3_digest());
+
+        // Flip 1 single bit in the executable code prefix -> binary-binding MUST reject!
+        let mut tampered_exe = disk;
+        tampered_exe[42] ^= 0x01;
+        fs::write(&packed_path, &tampered_exe).unwrap();
+        let err = extract_seed_auto(&packed_path, &seal, None).unwrap_err();
+        assert!(matches!(
+            err,
+            ChrysalisError::Crypto(CryptoError::AuthenticationFailed)
+        ));
+
+        let _ = fs::remove_file(&base_path);
+        let _ = fs::remove_file(&packed_path);
+    }
+
+    #[test]
+    fn godzilla_binary_bound_survives_vault_append_and_self_molt() {
+        let base_path = unique_temp_path("bnd_molt_base");
+        let live_path = unique_temp_path("bnd_molt_live");
+        let _ = fs::remove_file(&base_path);
+        let _ = fs::remove_file(&live_path);
+
+        let fake_exe = vec![0xCCu8; 8_192];
+        fs::write(&base_path, &fake_exe).unwrap();
+
+        let mut seed0 = RadiantSeed::from_canonical_mechanisms(1_796_000_000);
+        seed0.seal_gen0_anchor();
+        let seal = crate::vault::crypto::compile_time_release_seal();
+
+        pack_godzilla_bound_file(&base_path, &live_path, &seed0, &[], &seal).unwrap();
+
+        // Append a Vault state sector -> code prefix unchanged -> still unlocks zero-prompt!
+        let dyn_e = crate::dynamics::DynamicsEngine::new();
+        let inf_e = crate::inference::InferenceEngine::from_seed(&seed0);
+        let sec_e = SecularEngine::new();
+        let vs = RadiantVaultState {
+            saved_utc_s: 1_796_000_000,
+            generation: 0,
+            last_molt_utc_s: 0,
+            dynamics: dyn_e.export_stasis(1_796_000_000),
+            inference: inf_e.export_stasis(1_796_000_000),
+            secular: sec_e.export_stasis(1_796_000_000),
+            auto_audit: AutoAuditEngine::new(),
+            coreset: crate::vault::audit::StratifiedVitterCoreset::new(),
+            seen_hashes: Vec::new(),
+        };
+        let sectors = vs.to_vault_sectors(1).unwrap();
+        let _ = append_raw_vault_sectors(&live_path, &sectors).unwrap();
+        let (s_after_append, layout_a, _, mode_a) =
+            extract_seed_auto(&live_path, &seal, None).unwrap();
+        assert_eq!(mode_a, SeedTailMode::BinaryBound);
+        assert_eq!(s_after_append.blake3_digest(), seed0.blake3_digest());
+        assert_eq!(
+            layout_a.superblock.vault_bytes as usize,
+            sectors.len() * SECTOR_SIZE
+        );
+
+        // Atomic self-molt to generation 1 bound to the same executable code prefix
+        let mut seed1 = seed0.clone();
+        seed1.generation = 1;
+        let staged = assemble_godzilla_image_bound(
+            &fake_exe,
+            &seed1,
+            &sectors,
+            ChrysalisPhase::Idle,
+            1,
+            &seal,
+        )
+        .unwrap();
+        commit_atomic_self_molt_auto(&live_path, &staged, &seal, None).unwrap();
+
+        let (s_after_molt, _, _, mode_m) = extract_seed_auto(&live_path, &seal, None).unwrap();
+        assert_eq!(mode_m, SeedTailMode::BinaryBound);
+        assert_eq!(s_after_molt.generation, 1);
+
+        let _ = fs::remove_file(&base_path);
+        let _ = fs::remove_file(&live_path);
+        cleanup_stale_sidecars(&live_path);
     }
 }

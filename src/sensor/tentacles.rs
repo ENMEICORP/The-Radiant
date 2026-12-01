@@ -2197,7 +2197,14 @@ impl SentinelSwarm {
         let feeds = specs
             .iter()
             .enumerate()
-            .map(|(i, s)| SentinelRuntimeState::new(s.clone(), now.saturating_add((i as u64) * 3)))
+            .map(|(i, s)| {
+                let due = if i % 7 == 0 {
+                    now
+                } else {
+                    now.saturating_add((i as u64) * 3)
+                };
+                SentinelRuntimeState::new(s.clone(), due)
+            })
             .collect();
 
         Self {

@@ -3,7 +3,7 @@
 
 Scans `src/` and `tests/` directly from disk + Git to generate `docs/ARCHITECT_LEDGER.md`.
 Zero manual drift: detects orphan `.rs` files, float leaks, unexpected `unsafe`,
-reverse module dependencies (`used_by`), public API surfaces, and compact `--handoff` summaries.
+reverse module dependencies (`used_by`), public API surfaces, and compact `--summary` status reports.
 """
 from __future__ import annotations
 import argparse
@@ -159,7 +159,7 @@ def audit_file(p: Path) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--handoff", action="store_true", help="Print ultra-compact handoff summary")
+    ap.add_argument("--summary", action="store_true", help="Print ultra-compact live repository summary")
     ap.add_argument("--check", action="store_true", help="Fail non-zero on any audit violation")
     args = ap.parse_args()
 
@@ -256,8 +256,8 @@ def main() -> int:
 
     OUT_MD.write_bytes(("\n".join(md)).encode("utf-8"))
 
-    if args.handoff:
-        print(f"=== THE RADIANT LIVE HANDOFF ({branch}@{head} | tags: {', '.join(tags)}) ===")
+    if args.summary:
+        print(f"=== THE RADIANT LIVE STATUS ({branch}@{head} | tags: {', '.join(tags)}) ===")
         print(f"Audit: {'PASS (0 violations)' if not violations else f'FAIL ({len(violations)})'} | Rust: {len(src_files)} src + {len(test_files)} tests | {total_lines}L | {total_tests} tests ({lib_tests} lib + {int_tests} int)")
         for r in records:
             imp = sorted(u for u in used_by.get(r["mod"], set()) if u != r["path"])

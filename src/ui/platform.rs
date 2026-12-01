@@ -41,6 +41,36 @@ pub const MIN_VISIBLE_EDGE_PX: i32 = 200;
 /// Canonical Win32 / X11 wheel delta corresponding to one detent notch.
 pub const WHEEL_DELTA_NOTCH: i32 = 120;
 
+/// Build-time 64x64 RGBA wireframe astrolabe generated procedurally by `build.rs` (Pentarchy-wide).
+pub const RADIANT_ICON_64_RGBA: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/radiant_icon_64.rgba"));
+
+/// Build-time 64x64 Win32 32-bpp DIB generated procedurally by `build.rs` (fallback window icon).
+#[cfg(windows)]
+const RADIANT_ICON_64_DIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/radiant_icon_64.dib"));
+
+/// Encodes an RGBA square icon into the EWMH `_NET_WM_ICON` `CARDINAL` payload
+/// (`[width: u32, height: u32, ARGB32 pixels...]`) for pure-Rust X11 window managers.
+pub fn build_x11_net_wm_icon_payload(size: u32, rgba: &[u8]) -> Vec<u8> {
+    let px_count = (size as usize).saturating_mul(size as usize);
+    let mut out = Vec::with_capacity((2 + px_count) * 4);
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    for i in 0..px_count {
+        let off = i * 4;
+        if off + 3 < rgba.len() {
+            let argb: u32 = ((rgba[off + 3] as u32) << 24)
+                | ((rgba[off] as u32) << 16)
+                | ((rgba[off + 1] as u32) << 8)
+                | (rgba[off + 2] as u32);
+            out.extend_from_slice(&argb.to_le_bytes());
+        } else {
+            out.extend_from_slice(&0u32.to_le_bytes());
+        }
+    }
+    out
+}
+
 /// Pure-integer OS input and lifecycle events (strictly zero floating-point fields).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlatformEvent {
@@ -818,6 +848,16 @@ mod win32 {
         pub fn TranslateMessage(lp_msg: *const MSG) -> BOOL;
         pub fn DispatchMessageW(lp_msg: *const MSG) -> LRESULT;
         pub fn LoadCursorW(h_instance: HINSTANCE, lp_cursor_name: *const u16) -> HCURSOR;
+        pub fn LoadIconW(h_instance: HINSTANCE, lp_icon_name: *const u16) -> HICON;
+        pub fn CreateIconFromResourceEx(
+            presbits: *const u8,
+            dw_res_size: DWORD,
+            f_icon: BOOL,
+            dw_ver: DWORD,
+            cx_desired: i32,
+            cy_desired: i32,
+            flags: UINT,
+        ) -> HICON;
         pub fn GetDC(h_wnd: HWND) -> HDC;
         pub fn ReleaseDC(h_wnd: HWND, h_dc: HDC) -> i32;
         pub fn ShowWindow(h_wnd: HWND, n_cmd_show: i32) -> BOOL;
@@ -1284,6 +1324,28 @@ mod unix_backend {
                 let _ = stream.write_all(&cp);
             }
 
+            // Set EWMH _NET_WM_ICON (64x64 procedural astrolabe, type CARDINAL = 6, format 32)
+            let net_wm_icon = intern_atom(&mut stream, b"_NET_WM_ICON").unwrap_or(0);
+            if net_wm_icon != 0 && RADIANT_ICON_64_RGBA.len() == 64 * 64 * 4 {
+                let payload = build_x11_net_wm_icon_payload(64, RADIANT_ICON_64_RGBA);
+                let data_words = (payload.len() / 4) as u32;
+                let req_words = 6u32.saturating_add(data_words);
+                if req_words <= (info.max_request_len as u32) && req_words <= (u16::MAX as u32) {
+                    let mut cp = Vec::with_capacity(24 + payload.len());
+                    cp.push(18); // ChangeProperty
+                    cp.push(0); // Replace
+                    cp.extend_from_slice(&(req_words as u16).to_le_bytes());
+                    cp.extend_from_slice(&win_id.to_le_bytes());
+                    cp.extend_from_slice(&net_wm_icon.to_le_bytes());
+                    cp.extend_from_slice(&6u32.to_le_bytes()); // CARDINAL
+                    cp.push(32); // format = 32-bit
+                    cp.extend_from_slice(&[0, 0, 0]);
+                    cp.extend_from_slice(&data_words.to_le_bytes());
+                    cp.extend_from_slice(&payload);
+                    let _ = stream.write_all(&cp);
+                }
+            }
+
             // MapWindow (opcode 8)
             let mut mw = [0u8; 8];
             mw[0] = 8;
@@ -1585,6 +1647,18 @@ impl PlatformWindow {
                 let class_name: Vec<u16> = "ENMEI_THE_RADIANT_WND\0".encode_utf16().collect();
                 let title_w: Vec<u16> = format!("{title}\0").encode_utf16().collect();
 
+                let mut h_icon = win32::LoadIconW(h_inst, 1usize as *const u16);
+                if h_icon.is_null() {
+                    h_icon = win32::CreateIconFromResourceEx(
+                        RADIANT_ICON_64_DIB.as_ptr(),
+                        RADIANT_ICON_64_DIB.len() as win32::DWORD,
+                        1,
+                        0x0003_0000,
+                        64,
+                        64,
+                        0,
+                    );
+                }
                 let wc = win32::WNDCLASSEXW {
                     cb_size: core::mem::size_of::<win32::WNDCLASSEXW>() as u32,
                     style: win32::CS_HREDRAW | win32::CS_VREDRAW | win32::CS_DBLCLKS,
@@ -1592,12 +1666,12 @@ impl PlatformWindow {
                     cb_cls_extra: 0,
                     cb_wnd_extra: 0,
                     h_instance: h_inst,
-                    h_icon: core::ptr::null_mut(),
+                    h_icon,
                     h_cursor: win32::LoadCursorW(core::ptr::null_mut(), win32::IDC_ARROW),
                     hbr_background: win32::GetStockObject(win32::BLACK_BRUSH),
                     lpsz_menu_name: core::ptr::null(),
                     lpsz_class_name: class_name.as_ptr(),
-                    h_icon_sm: core::ptr::null_mut(),
+                    h_icon_sm: h_icon,
                 };
                 let _ = win32::RegisterClassExW(&wc);
 
@@ -2186,5 +2260,22 @@ mod tests {
         assert!(frame.contains("16;20;28"));
         assert!(frame.contains('\u{2580}'));
         assert!(frame.ends_with("\x1b[0m"));
+    }
+
+    #[test]
+    fn procedural_astrolabe_icon_and_x11_ewmh_encoding() {
+        assert_eq!(RADIANT_ICON_64_RGBA.len(), 64 * 64 * 4);
+        let lit_pixels = RADIANT_ICON_64_RGBA
+            .chunks_exact(4)
+            .filter(|px| px[3] > 0)
+            .count();
+        assert!(
+            lit_pixels >= 256 && lit_pixels <= 3_500,
+            "astrolabe wireframe must have crisp non-empty geometry: lit={lit_pixels}"
+        );
+        let ewmh = build_x11_net_wm_icon_payload(64, RADIANT_ICON_64_RGBA);
+        assert_eq!(ewmh.len(), (2 + 64 * 64) * 4);
+        assert_eq!(u32::from_le_bytes([ewmh[0], ewmh[1], ewmh[2], ewmh[3]]), 64);
+        assert_eq!(u32::from_le_bytes([ewmh[4], ewmh[5], ewmh[6], ewmh[7]]), 64);
     }
 }

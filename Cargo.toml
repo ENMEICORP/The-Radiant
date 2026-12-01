@@ -24,8 +24,8 @@ blake3 = { version = "1.8.7", features = ["pure"] }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"], optional = true }
 
 [lints.cargo]
-# `ureq` is consumed in Brick 8 (`src/sensor/`); restore to "warn" once Brick 8 lands.
-unused_dependencies = "allow"
+# Runtime strictly restricted to `ureq` + `blake3`; enforce zero unused dependencies.
+unused_dependencies = "warn"
 
 [profile.release]
 opt-level = 3

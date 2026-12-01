@@ -4,7 +4,7 @@
 **Brick:** Brick 8A–8C (`src/sensor/{bfp,tentacles,mod}.rs`)
 **Git Seal:** `master@69fcaf9` | Tag `brick-8a-c-sentinel-bfp`
 **Arithmetic:** 100% pure-integer deterministic fixed-point (`Q1.14`, `i64`, `u64`, `u128`; zero runtime `f32`/`f64`, zero biased right-shifts throughout)
-**Verification Commands:** `cargo test` (`150/150` passed, `0` warnings) | `py tools/radiant_ledger.py --check --handoff` (`Audit: PASS (0 violations)`)
+**Verification Commands:** `cargo test` (`150/150` passed, `0` warnings) | `py tools/radiant_ledger.py --check --summary` (`Audit: PASS (0 violations)`)
 
 ---
 
