@@ -10,6 +10,11 @@
 //!   - Background low-priority 56-source multi-bloc Sentinel + `BFP-1`/`BFP-RF`/`BFP-UI` orchestrator
 //!   - 60 FPS pure-integer 3D Prime Radiant + CRT optics + edge-reveal HUD + 4-tab Codex UI
 
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,12 +30,11 @@ use the_radiant::math::linalg::spectral_radius_8x8_q14;
 use the_radiant::ontology::mechanisms::BASE_HAWKES_EQUILIBRIUM_Q14;
 use the_radiant::ontology::taxonomy::NUM_FIELDS;
 use the_radiant::seed::{RadiantSeed, encode_salient_spinor};
-use the_radiant::sensor::bfp::{
-    BfpDropDownSubmission, BfpMode, BfpRegion, LinkState, decode_mains_pcm_frame,
-};
+use the_radiant::sensor::bfp::{BfpDropDownSubmission, BfpRegion, decode_mains_pcm_frame};
 use the_radiant::sensor::{LiveTickReport, RadiantLiveOrchestrator};
 use the_radiant::ui::platform::{
-    PlatformEvent, PlatformHotkey, PlatformWindow, set_current_thread_below_normal_priority,
+    PlatformEvent, PlatformHotkey, PlatformWindow, attach_parent_console_if_present,
+    set_current_thread_below_normal_priority,
 };
 use the_radiant::ui::radiant::PrimeRadiant;
 use the_radiant::ui::telemetry::{
@@ -40,9 +44,9 @@ use the_radiant::ui::telemetry::{
 };
 use the_radiant::vault::armor::{ChrysalisPhase, MAX_VAULT_BYTES, SECTOR_SIZE};
 use the_radiant::vault::chrysalis::{
-    AttachedTailLayout, SeedTailMode, append_raw_vault_sectors, cleanup_stale_sidecars,
-    extract_seed_auto, pack_godzilla_bound_file, pack_godzilla_file, read_raw_vault_sectors,
-    recover_from_tomb,
+    AttachedTailLayout, ChrysalisError, SeedTailMode, append_raw_vault_sectors,
+    cleanup_stale_sidecars, extract_seed_auto, pack_godzilla_bound_file, pack_godzilla_file,
+    read_raw_vault_sectors, recover_from_tomb,
 };
 use the_radiant::vault::crypto::{
     compile_time_release_seal, harden_process_memory, is_encrypted_envelope,
@@ -360,7 +364,7 @@ fn boot_runtime_brain(current_exe: &Path, cfg: &CliConfig) -> Result<LoadedRunti
                 next_vault_seq,
             })
         }
-        Err(_) => {
+        Err(ChrysalisError::NoTailAttached) => {
             let seed = if let Some(ref ext_path) = cfg.external_seed_path {
                 let s = load_seed_file(ext_path, &cfg.passphrase_env)?;
                 let _ = verify_seed_invariants(&s)?;
@@ -378,6 +382,27 @@ fn boot_runtime_brain(current_exe: &Path, cfg: &CliConfig) -> Result<LoadedRunti
                 restored_state: None,
                 next_vault_seq: 1,
             })
+        }
+        Err(tail_err) => {
+            if let Some(ref ext_path) = cfg.external_seed_path {
+                eprintln!(
+                    "[BOOT WARN] Attached Godzilla-Tail unlock failed ({tail_err:?}); loading explicit --seed."
+                );
+                let seed = load_seed_file(ext_path, &cfg.passphrase_env)?;
+                let _ = verify_seed_invariants(&seed)?;
+                Ok(LoadedRuntimeBrain {
+                    seed,
+                    attached_layout: None,
+                    tail_mode: None,
+                    healed_bytes: 0,
+                    restored_state: None,
+                    next_vault_seq: 1,
+                })
+            } else {
+                Err(format!(
+                    "[BOOT ERROR] Attached Godzilla-Tail failed authentication/integrity check: {tail_err:?}"
+                ))
+            }
         }
     }
 }
@@ -416,7 +441,6 @@ fn sync_hud_from_tick(
     vault_mass_bytes: u64,
     vault_healed_bytes: u64,
 ) {
-    let before_snips = hud.curated_snippets.len();
     hud.apply_live_report(report);
     hud.generation = seed.generation;
     hud.gen0_sealed = seed.is_gen0_sealed();
@@ -428,28 +452,19 @@ fn sync_hud_from_tick(
     hud.chrysalis_phase = ChrysalisPhase::Idle;
     hud.feeds_total = orch.swarm.feeds.len() as u16;
     hud.link_state = orch.swarm.link_state;
-    hud.feeds_healthy = if report.claims_received > 0 {
-        hud.feeds_total
-    } else if orch.swarm.link_state == LinkState::Online {
-        hud.feeds_healthy.max(1)
-    } else {
-        0
-    };
-
-    // Push verified claims onto 3D dendrite arms if apply_live_report did not already add them
-    if hud.curated_snippets.len() == before_snips && report.consensus.accepted_count > 0 {
-        let corr = report.consensus.accepted_count.min(255) as u8;
-        let blocs = report.consensus.distinct_blocs.min(255) as u8;
-        let is_bfp = report.bfp_mode != BfpMode::Dormant;
-        for claim in report
-            .consensus
-            .claims
-            .iter()
-            .take(report.consensus.accepted_count.min(12))
-        {
-            hud.push_verified_claim(claim, report.timestamp_utc_s, corr, blocs, is_bfp);
+    // Truthful live feed & geopolitical bloc quorum from per-feed runtime states (zero fabricated 56/56).
+    let mut healthy_feeds = 0usize;
+    let mut healthy_bloc_mask = 0u8;
+    for feed in &orch.swarm.feeds {
+        if feed.health.is_healthy() {
+            healthy_feeds += 1;
+            healthy_bloc_mask |= 1u8 << ((feed.spec.bloc as u8) & 7);
         }
     }
+    hud.feeds_healthy = healthy_feeds.min(u16::MAX as usize) as u16;
+    hud.active_blocs = hud
+        .active_blocs
+        .max(healthy_bloc_mask.count_ones().min(6) as u8);
 
     // Match active dominant field / latest snippet against historical SU(2)^256 analog memory
     let query_spinor = hud
@@ -721,7 +736,10 @@ fn run_observatory_ui(
                 last_poll = Instant::now();
                 ticks_since_ckpt = ticks_since_ckpt.saturating_add(1);
 
-                if ticks_since_ckpt >= VAULT_CHECKPOINT_INTERVAL_TICKS {
+                let first_live_capture = has_tail
+                    && vault_mass == 0
+                    && (rep.consensus.accepted_count > 0 || !orch.coreset.episodes.is_empty());
+                if ticks_since_ckpt >= VAULT_CHECKPOINT_INTERVAL_TICKS || first_live_capture {
                     persist_vault_checkpoint(
                         &worker_exe,
                         has_tail,
@@ -996,6 +1014,9 @@ fn run_app() -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    if env::args_os().len() > 1 {
+        let _ = attach_parent_console_if_present();
+    }
     match run_app() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

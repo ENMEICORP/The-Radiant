@@ -128,7 +128,29 @@ impl RadiantLiveOrchestrator {
     pub fn poll_and_step(&mut self, seed: &RadiantSeed, max_feeds: usize) -> LiveTickReport {
         let now_utc_s = current_utc_epoch_secs();
         let claims = self.swarm.poll_due(max_feeds);
-        self.step_claims(seed, &claims, now_utc_s, false)
+        // Distinguish a genuinely quiet world (live online multi-bloc quorum returning 200/304
+        // with zero new unseen headlines in this window) from true sensor starvation (offline
+        // link, <2 healthy blocs, or 100% noise/Byzantine rejection).
+        let quiet_liveness_conf_q14 =
+            if claims.is_empty() && self.swarm.link_state == LinkState::Online {
+                let mut healthy_feeds = 0usize;
+                let mut bloc_mask = 0u8;
+                for f in &self.swarm.feeds {
+                    if f.health.is_healthy() {
+                        healthy_feeds += 1;
+                        bloc_mask |= 1u8 << ((f.spec.bloc as u8) & 7);
+                    }
+                }
+                let healthy_blocs = bloc_mask.count_ones() as i32;
+                if healthy_feeds >= 3 && healthy_blocs >= 2 {
+                    (healthy_blocs * 2_048).min(12_288) as i16
+                } else {
+                    0i16
+                }
+            } else {
+                0i16
+            };
+        self.step_claims_internal(seed, &claims, now_utc_s, false, quiet_liveness_conf_q14)
     }
 
     /// Advances the closed loop over an explicit batch of [`RawClaim`]s (deterministic & testable
@@ -141,8 +163,21 @@ impl RadiantLiveOrchestrator {
         now_utc_s: u64,
         evolution_quarantined: bool,
     ) -> LiveTickReport {
+        self.step_claims_internal(seed, claims, now_utc_s, evolution_quarantined, 0)
+    }
+
+    fn step_claims_internal(
+        &mut self,
+        seed: &RadiantSeed,
+        claims: &[RawClaim],
+        now_utc_s: u64,
+        evolution_quarantined: bool,
+        quiet_liveness_conf_q14: i16,
+    ) -> LiveTickReport {
         let consensus = self.ingest.process_batch(seed, claims);
-        let obs_conf = if claims.is_empty() || consensus.accepted_count == 0 {
+        let obs_conf = if claims.is_empty() {
+            quiet_liveness_conf_q14.clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14)
+        } else if consensus.accepted_count == 0 {
             0i16
         } else {
             crate::inference::consensus_confidence_q14(&consensus)

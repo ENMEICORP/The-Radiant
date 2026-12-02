@@ -401,6 +401,19 @@ pub fn set_current_thread_below_normal_priority() {
     }
 }
 
+/// Attaches to an existing parent console on Windows when invoked with CLI flags under
+/// `windows_subsystem = "windows"`, while guaranteeing zero console window on GUI launch.
+pub fn attach_parent_console_if_present() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        win32::AttachConsole(win32::ATTACH_PARENT_PROCESS) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 // =========================================================================
 // PURE-RUST X11 PROTOCOL CODEC & ANSI 24-BIT OBSERVATORY (100% SAFE RUST)
 // Compiled and unit-tested cross-platform; zero C/Xlib link dependencies.
@@ -811,12 +824,15 @@ mod win32 {
         pub bmi_colors: [u32; 1],
     }
 
+    pub const ATTACH_PARENT_PROCESS: DWORD = u32::MAX;
+
     #[link(name = "kernel32")]
     unsafe extern "system" {
         pub fn GetModuleHandleW(lp_module_name: *const u16) -> HINSTANCE;
         pub fn GetCurrentThread() -> HANDLE;
         pub fn SetThreadPriority(h_thread: HANDLE, n_priority: i32) -> BOOL;
         pub fn Sleep(dw_milliseconds: DWORD);
+        pub fn AttachConsole(dw_process_id: DWORD) -> BOOL;
     }
 
     #[link(name = "user32")]

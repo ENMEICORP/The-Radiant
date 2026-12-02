@@ -282,6 +282,21 @@ const LIFESTYLE_PROMO_PHRASES: &[&str] = &[
     "best gifts for",
     "crossword puzzle",
     "wordle hints",
+    // Scenic photography, image-of-the-day & nature-gallery prose (prevents "gold" sunset leaks into ECO)
+    "alpenglow",
+    "image of the day",
+    "photo of the day",
+    "picture of the day",
+    "astronomy picture",
+    "sunlight illuminated",
+    "low angle sunlight",
+    "valleys fell into shadow",
+    "golden hour",
+    "skywatching",
+    "stargazing guide",
+    "night sky guide",
+    "photo gallery",
+    "travel guide",
 ];
 
 const SELF_ECHO_PHRASES: &[&str] = &[
@@ -810,6 +825,14 @@ mod tests {
                 NoiseCategory::LifestylePromo,
             ),
             (
+                "Alpenglow Bathes Himalayas in Gold - Low-angle sunlight illuminated the highest peaks while the surrounding valleys fell into shadow.",
+                NoiseCategory::LifestylePromo,
+            ),
+            (
+                "NASA Image of the Day: Golden Hour Skywatching Photo Gallery",
+                NoiseCategory::LifestylePromo,
+            ),
+            (
                 "Please enable cookies and review our privacy policy to continue",
                 NoiseCategory::SelfEchoBoilerplate,
             ),
@@ -837,6 +860,8 @@ mod tests {
             "ISRO reusable orbital launch test lowers LEO satellite payload cost to $150/kg",
             "Grid blackout hits regional refineries after high-voltage transformer outage",
             "WHO warns avian flu outbreak strains hospital ICU capacity",
+            "Central banks increase gold reserves by 14% amid sovereign debt and currency volatility",
+            "Himalayan glacier melt accelerates flood risk across regional hydropower and grain basins",
         ];
         for headline in must_pass {
             assert_eq!(

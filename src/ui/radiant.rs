@@ -347,20 +347,31 @@ fn stream_basis_q14(a: Vec3Q14, b: Vec3Q14) -> (Vec3Q14, Vec3Q14) {
 // =========================================================================
 
 struct FilmicLut {
-    aces_srgb: [u8; 4096],
+    ethereal_r: [u8; 1024],
+    ethereal_g: [u8; 1024],
+    ethereal_b: [u8; 1024],
 }
 
 fn filmic_lut() -> &'static FilmicLut {
     static LUT: OnceLock<FilmicLut> = OnceLock::new();
     LUT.get_or_init(|| {
-        let mut aces_srgb = [0u8; 4096];
-        for i in 0..4096usize {
+        // Ethereal ACES LUT calibrated to reference optics: x = i / 260, dyadic gamma 353/512 ≈ 1/1.45
+        // (1/2 + 1/8 + 1/16 + 1/512 = 0.689453 vs 1/1.45 = 0.689655 -> < 0.2 LSB), anchored on obsidian void.
+        let base_r = (COL_OBSIDIAN_VOID >> 16) & 0xFF;
+        let base_g = (COL_OBSIDIAN_VOID >> 8) & 0xFF;
+        let base_b = COL_OBSIDIAN_VOID & 0xFF;
+        let mut ethereal_r = [0u8; 1024];
+        let mut ethereal_g = [0u8; 1024];
+        let mut ethereal_b = [0u8; 1024];
+        ethereal_r[0] = base_r as u8;
+        ethereal_g[0] = base_g as u8;
+        ethereal_b[0] = base_b as u8;
+        for i in 1..1024usize {
             let x = i as u64;
-            // Exact rational ACES Narkowicz: x*(2.51*x + 0.03) / (x*(2.43*x + 0.59) + 0.14)
-            let num = x * (251 * x + 768);
-            let den = x * (243 * x + 15_104) + 917_504;
+            // Rational ACES with x = i / 260: num = i*(251*i + 780), den = i*(243*i + 15340) + 946400
+            let num = x * (251 * x + 780);
+            let den = x * (243 * x + 15_340) + 946_400;
             let y_q24 = ((num * 16_777_216 + den / 2) / den).min(16_777_216);
-            // Dyadic pure-integer gamma 233/512 ≈ 1/2.2 (max error <= 1/255 LSB vs f64!)
             let s_q12 = isqrt_u64(y_q24);
             let e4 = isqrt_u64(s_q12 << 12);
             let e8 = isqrt_u64(e4 << 12);
@@ -370,14 +381,31 @@ fn filmic_lut() -> &'static FilmicLut {
             let e128 = isqrt_u64(e64 << 12);
             let e256 = isqrt_u64(e128 << 12);
             let e512 = isqrt_u64(e256 << 12);
-            let g = (e4 * e8 + 2_048) >> 12;
+            let g = (s_q12 * e8 + 2_048) >> 12;
             let g = (g * e16 + 2_048) >> 12;
-            let g = (g * e64 + 2_048) >> 12;
             let g = (g * e512 + 2_048) >> 12;
-            aces_srgb[i] = ((g * 255 + 2_048) >> 12).min(255) as u8;
+            ethereal_r[i] =
+                (base_r as u64 + (((255 - base_r as u64) * g + 2_048) >> 12)).min(255) as u8;
+            ethereal_g[i] =
+                (base_g as u64 + (((255 - base_g as u64) * g + 2_048) >> 12)).min(255) as u8;
+            ethereal_b[i] =
+                (base_b as u64 + (((255 - base_b as u64) * g + 2_048) >> 12)).min(255) as u8;
         }
-        FilmicLut { aces_srgb }
+        FilmicLut {
+            ethereal_r,
+            ethereal_g,
+            ethereal_b,
+        }
     })
+}
+
+#[inline]
+const fn mix_hash_u32(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7FEB_352D);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846C_A68B);
+    x ^ (x >> 16)
 }
 
 // =========================================================================
@@ -449,7 +477,7 @@ struct MantleMote {
 }
 
 fn build_nebular_mantle() -> Vec<MantleMote> {
-    let mut motes = Vec::with_capacity(3_200);
+    let mut motes = Vec::with_capacity(2_100);
     let mut rng = 0x5241_4449_414E_5431_u64;
     let mut next_q14 = || -> i32 {
         rng ^= rng << 13;
@@ -458,14 +486,18 @@ fn build_nebular_mantle() -> Vec<MantleMote> {
         (rng & 0x3FFF) as i32
     };
 
-    for i in 0..3_200usize {
+    for i in 0..2_100usize {
         let g = (next_q14() + next_q14() + next_q14()) / 3;
-        let g2 = round_shift14_i64(g as i64 * g as i64) as i32;
-        let r_q14 = 246 + round_shift14_i64(g2 as i64 * 6_880) as i32; // 0.015 .. 0.435
+        // Pure-integer g^1.25 = g * isqrt(isqrt(g)) on a tighter, airier 2,100-mote living core
+        // (~25% smaller radius, zero dense clump, crisp sparkling antique-gold grains).
+        let g_half = isqrt_u64((g as u64) << 14);
+        let g_quarter = isqrt_u64(g_half << 14) as i32;
+        let g125 = round_shift14_i64(g as i64 * g_quarter as i64) as i32;
+        let r_q14 = 260 + round_shift14_i64(g125 as i64 * 5_240) as i32; // 0.016 .. 0.336
 
         let arm_idx = i % NUM_FIELDS;
         let arm_dir = TENTACLE_FRAMES[arm_idx].axis;
-        let rand_dir = fibonacci_sphere_point_q14(i, 3_200);
+        let rand_dir = fibonacci_sphere_point_q14(i, 2_100);
         let pull = ((r_q14 * 3) / 2).clamp(1_638, 10_240);
         let base_dir = rand_dir.lerp_q14(arm_dir, pull).normalized();
 
@@ -599,25 +631,28 @@ fn eval_tentacle_point_q14(
 
     // Gentle organic harmonic sway (strictly bounded <= 0.14*s^1.5 to preserve 48°+ axis margin)
     let t_phase = (time_ms.wrapping_mul(arm.wave_phase_per_ms as u64)) as u32;
-    let s_phase = (s as u32).wrapping_mul(180_000);
+    let s_phase = (s as u32).wrapping_mul(240_000); // ~5.75 rad graceful full S-wave along dendrite
     let axis_shift = (f as u32).wrapping_mul(536_870_912); // f * 45 deg
     let phase = s_phase.wrapping_sub(t_phase).wrapping_add(axis_shift);
     let phase2 = s_phase
         .wrapping_mul(2)
         .wrapping_sub(t_phase.wrapping_add(t_phase >> 2))
         .wrapping_add(axis_shift);
+    let phase_v = (s_phase - (s_phase >> 2))
+        .wrapping_sub(t_phase)
+        .wrapping_add(axis_shift)
+        .wrapping_add(820_000_000);
 
-    // s^1.5 in Q14: s * sqrt(s)
+    // Smooth s^1.5 envelope (graceful early undulation while staying well inside 48deg+ zone margin)
     let sqrt_s = isqrt_u64((s as u64) << 14) as i32;
     let s15 = round_shift14_i64(s as i64 * sqrt_s as i64) as i32;
-    let sway_amp = 1_550 + (arm.stress_q14.clamp(0, Q14_ONE) >> 4); // ~0.095 .. 0.157
+    let sway_amp = 3_450 + (arm.stress_q14.clamp(0, Q14_ONE) >> 3); // ~0.21 .. 0.33 sinuous organic wave
     let sway = round_shift14_i64(s15 as i64 * sway_amp as i64) as i32;
 
     let mut off_u = round_shift14_i64(sin_q14_from_phase_u32(phase) as i64 * sway as i64) as i32
-        + (round_shift14_i64(cos_q14_from_phase_u32(phase2) as i64 * sway as i64) as i32 >> 3);
-    let mut off_v = round_shift14_i64(
-        cos_q14_from_phase_u32(phase.wrapping_add(800_000_000)) as i64 * sway as i64,
-    ) as i32;
+        + (round_shift14_i64(cos_q14_from_phase_u32(phase2) as i64 * sway as i64) as i32 >> 2);
+    let mut off_v = round_shift14_i64(cos_q14_from_phase_u32(phase_v) as i64 * sway as i64) as i32
+        + (round_shift14_i64(sin_q14_from_phase_u32(phase2) as i64 * sway as i64) as i32 >> 3);
 
     // Branching unfurls smoothly exclusively in the Possible Futures Crown (`s > 0.62`, i.e., 10_158)
     let b = if s > 10_158 {
@@ -657,7 +692,7 @@ fn eval_tentacle_point_q14(
             off_u -= round_shift14_i64(b2 as i64 * amp as i64) as i32;
             off_v -= round_shift14_i64(b2 as i64 * ((amp * 62) / 100) as i64) as i32
                 + round_shift14_i64(b as i64 * curl as i64) as i32;
-            extra_r = round_shift14_i64(b as i64 * (-600 + ((drv * 3) >> 3)) as i64) as i32;
+            extra_r = round_shift14_i64(b as i64 * (480 + ((drv * 3) >> 3)) as i64) as i32;
         }
     }
 
@@ -677,24 +712,32 @@ fn particle_agitation_jiggle_q14(
     let raw = if is_anomaly {
         stress_q14.max(12_288)
     } else {
-        stress_q14
+        stress_q14.max(0)
     };
-    if raw < 4_260 {
-        return Vec3Q14::default();
-    }
-    let gain = (((raw - 4_260) as i64 * Q14_ONE as i64) / 12_124).clamp(0, 19_660) as i32;
-    let g2 = round_shift14_i64(gain as i64 * gain as i64) as i32;
-    let amp = 32 + ((g2 * 76) >> 14);
-    let phi = seed_id.wrapping_mul(1_234_567_891);
-    let t1 = (time_ms as u32).wrapping_mul(2_600_000).wrapping_add(phi);
+    // Subtle living 3D organic shimmer even in calm equilibrium (amp = 24 Q14 ≈ 0.0015 units),
+    // smoothly intensifying up to 132 Q14 under elevated stress or Dragon-King anomalies.
+    let amp: i32 = if raw < 4_260 {
+        22 + ((raw * 14) >> 12)
+    } else {
+        let gain = (((raw - 4_260) as i64 * Q14_ONE as i64) / 12_124).clamp(0, 19_660) as i32;
+        let g2 = round_shift14_i64(gain as i64 * gain as i64) as i32;
+        38 + ((g2 * 82) >> 14) + if is_anomaly { 16 } else { 0 }
+    };
+    let phi = mix_hash_u32(seed_id.wrapping_mul(1_234_567_891));
+    let w1 = 2_200_000u32.saturating_add((raw.clamp(0, Q14_ONE) as u32) * 140);
+    let w2 = 3_600_000u32.saturating_add((raw.clamp(0, Q14_ONE) as u32) * 210);
+    let t1 = (time_ms as u32).wrapping_mul(w1).wrapping_add(phi);
     let t2 = (time_ms as u32)
-        .wrapping_mul(4_100_000)
+        .wrapping_mul(w2)
         .wrapping_add(phi.wrapping_mul(3));
     Vec3Q14::new(
-        round_shift14_i64(sin_q14_from_phase_u32(t1) as i64 * amp as i64) as i32,
-        round_shift14_i64(cos_q14_from_phase_u32(t1.wrapping_add(900_000_000)) as i64 * amp as i64)
+        round_shift14_i64(sin_q14_from_phase_u32(t1) as i64 * amp as i64) as i32
+            + (round_shift14_i64(cos_q14_from_phase_u32(t2) as i64 * amp as i64) as i32 >> 2),
+        round_shift14_i64(
+            cos_q14_from_phase_u32(t1.wrapping_add(1_073_741_824)) as i64 * amp as i64,
+        ) as i32,
+        round_shift14_i64(sin_q14_from_phase_u32(t2.wrapping_add(715_827_882)) as i64 * amp as i64)
             as i32,
-        round_shift14_i64(sin_q14_from_phase_u32(t2) as i64 * amp as i64) as i32,
     )
 }
 
@@ -1800,20 +1843,26 @@ impl PrimeRadiant {
         cy_q8: i64,
         fov_px: i64,
     ) {
-        // Gentle global heartbeat synced with `rho_eff_q14`
-        let breath_phase = (self.time_ms as u32).wrapping_mul(320_000);
+        // Lively dual-harmonic organic heartbeat synced with `rho_eff_q14`
+        let breath_phase = (self.time_ms as u32).wrapping_mul(420_000);
+        let breath_sub = (self.time_ms as u32).wrapping_mul(690_000);
         let breath_q14 = Q14_ONE
-            + ((sin_q14_from_phase_u32(breath_phase) * (420 + (self.rho_eff_q14 >> 5))) >> 14);
+            + ((sin_q14_from_phase_u32(breath_phase) * (640 + (self.rho_eff_q14 >> 4))) >> 14)
+            + ((cos_q14_from_phase_u32(breath_sub) * 210) >> 14);
 
         for i in 0..self.mantle.len() {
             let mote = self.mantle[i];
             let arm = &self.arms[mote.arm_idx as usize];
             let fr = &TENTACLE_FRAMES[mote.arm_idx as usize];
-            // Mote swirl phase is coupled directly to its linked dendrite's wave_phase_per_ms!
+            // Lively orbital drift & per-mote radial flutter coupled to linked dendrite wave
             let arm_wave = (self.time_ms.wrapping_mul(arm.wave_phase_per_ms as u64)) as u32;
-            let p = mote.phase.wrapping_sub(arm_wave);
-            let swirl_amp = 160 + (mote.radius_q14 >> 4);
-            let r_eff = round_shift14_i64(mote.radius_q14 as i64 * breath_q14 as i64) as i32;
+            let orbit_drift = (self.time_ms as u32).wrapping_mul(360_000);
+            let p = mote.phase.wrapping_sub(arm_wave).wrapping_add(orbit_drift);
+            let flutter = (sin_q14_from_phase_u32(p.wrapping_mul(2)) * 290) >> 14;
+            let swirl_amp = 285 + (mote.radius_q14 >> 3);
+            let r_eff = (round_shift14_i64(mote.radius_q14 as i64 * breath_q14 as i64) as i32
+                + flutter)
+                .max(180);
 
             let world = mote
                 .base_dir
@@ -1826,27 +1875,33 @@ impl PrimeRadiant {
                 ) as i32));
 
             if let Some((sx, sy, z_eye)) = self.project_q8(m, world, cx_q8, cy_q8, fov_px) {
-                let depth_q8 = if z_eye < self.z_cam_q14 + 2_400 {
-                    256u32
+                let depth_q8 = if z_eye < self.z_cam_q14 + 2_294 {
+                    235u32 // 0.92 front
                 } else {
-                    145u32
+                    108u32 // 0.42 back
                 };
+                // Radial warmth falloff & calm exposure prevent white-out core clipping
+                let radial_warmth_q8 =
+                    (294i32 - ((mote.radius_q14 * 422) >> 14)).clamp(90, 294) as u32;
+                let calm_glow_q8 =
+                    152u32 + ((self.rho_eff_q14.clamp(0, Q14_ONE) as u32 * 88) >> 14);
                 let base_col = match mote.tier {
-                    0 => [245u16, 206, 118], // warm radiant gold core
-                    1 => [210, 174, 96],
+                    0 => [218u16, 168, 78], // antique bronze-gold core stardust
+                    1 => [186, 142, 68],
                     2 => {
-                        if arm.stress_q14 > 9_000 {
-                            [225, 86, 86]
+                        if arm.stress_q14 > 8_500 {
+                            [240, 74, 68]
                         } else {
-                            [72, 172, 224] // cyan preservation currents entering core
+                            [66, 148, 212] // glacial sapphire preservation mist
                         }
                     }
-                    _ => [165, 138, 86],
+                    _ => [146, 124, 84],
                 };
-                let tw = 175
-                    + ((sin_q14_from_phase_u32(p.wrapping_add(arm_wave >> 1)).abs() * 80) >> 14)
-                        as u32;
-                let att = (depth_q8 * tw) >> 8;
+                let tw = 128u32
+                    + ((sin_q14_from_phase_u32(p.wrapping_mul(3).wrapping_add(arm_wave)).abs()
+                        * 128)
+                        >> 14) as u32;
+                let att = (((((depth_q8 * tw) >> 8) * radial_warmth_q8) >> 8) * calm_glow_q8) >> 8;
                 splat_bilinear_q8(
                     &mut self.hdr_buf,
                     vw,
@@ -1869,86 +1924,366 @@ impl PrimeRadiant {
         cy_q8: i64,
         fov_px: i64,
     ) {
-        let branches = [
-            (FrondBranch::EquilibriumTrunk, 84usize),
-            (FrondBranch::KardashevGold, 72usize),
-            (FrondBranch::DamperCyan, 60usize),
-            (FrondBranch::EscalationCrimson, 64usize),
-        ];
+        let t_ms = self.time_ms;
 
         for f in 0..NUM_FIELDS {
             let arm = self.arms[f];
             let fr = &TENTACLE_FRAMES[f];
             let sec = self.secular;
-            let t_wave = (self.time_ms.wrapping_mul(arm.wave_phase_per_ms as u64)) as u32;
+            let stress = arm.stress_q14.clamp(0, Q14_ONE);
+            let rup = arm.rupture_q14.clamp(0, Q14_ONE);
+            let t_wave = (t_ms.wrapping_mul(arm.wave_phase_per_ms as u64)) as u32;
 
-            for &(branch, count) in &branches {
-                let base_col: [u16; 3] = match branch {
-                    FrondBranch::EquilibriumTrunk => [212, 176, 98],
-                    FrondBranch::KardashevGold => [252, 212, 114],
-                    FrondBranch::DamperCyan => [54, 214, 290],
-                    FrondBranch::EscalationCrimson => [268, 76, 84],
-                };
-                let branch_gain_q8: u32 = match branch {
-                    FrondBranch::EquilibriumTrunk => 180,
-                    FrondBranch::KardashevGold => {
-                        155 + ((sec.kardashev_1000y_q14.max(0) as u32) >> 8)
-                    }
-                    FrondBranch::DamperCyan => 125 + ((arm.damper_energy_q14.max(0) as u32) >> 7),
-                    FrondBranch::EscalationCrimson => {
-                        let drv = arm.rupture_q14.max(arm.stress_q14).clamp(0, Q14_ONE) as u32;
-                        72 + ((drv * 190) >> 14)
-                            + if arm.is_anomaly { 60 } else { 0 }
-                            + if arm.csd_warn { 28 } else { 0 }
-                    }
-                };
+            // Gentle outward cosmic drift rate in Q14 per second (~0.055..0.130)
+            let flow_q14_per_s =
+                900u64 + ((stress as u64 * 1_230) >> 14) + if arm.csd_warn { 450 } else { 0 };
+            let flow_base_q14 = ((t_ms * flow_q14_per_s) / 1_000) as i32;
 
-                for k in 0..count {
-                    let s_q14 = if branch == FrondBranch::EquilibriumTrunk {
-                        ((k as i32 * Q14_ONE) / count as i32).clamp(200, 14_500)
+            // 1. Flowing organic equilibrium trunk (132 volumetric motes, non-planar 7-layer sheath)
+            let trunk_blend_q8 = (((stress * 204 + rup * 154) >> 14).clamp(0, 256)) as u32;
+            let trunk_col = [
+                ((210u32 * (256 - trunk_blend_q8) + 320u32 * trunk_blend_q8) >> 8) as u16,
+                ((158u32 * (256 - trunk_blend_q8) + 68u32 * trunk_blend_q8) >> 8) as u16,
+                ((66u32 * (256 - trunk_blend_q8) + 78u32 * trunk_blend_q8) >> 8) as u16,
+            ];
+            const TRUNK_MOTES: usize = 132;
+            for k in 0..TRUNK_MOTES {
+                let h = mix_hash_u32((f as u32).wrapping_mul(977).wrapping_add(k as u32 * 31));
+                let jitter_u = (h & 0xFF) as i32; // breaks robotic periodicity
+                let u_q14 = ((k as i32 * Q14_ONE) / TRUNK_MOTES as i32
+                    + flow_base_q14
+                    + (f as i32 * 1_802)
+                    + jitter_u)
+                    & (Q14_ONE - 1);
+                let s_q14 = 164 + ((u_q14 * 8_192) >> 14); // 0.01 .. 0.51
+                let base = eval_tentacle_point_q14(
+                    f,
+                    s_q14,
+                    FrondBranch::EquilibriumTrunk,
+                    t_ms,
+                    &arm,
+                    &sec,
+                );
+                // 7-layer volumetric radius + non-planar 3D axial micro-dispersion
+                let layer_q14 = (((k % 7) as i32 * 2 + 1) * Q14_ONE) / 14;
+                let sqrt_layer = isqrt_u64((layer_q14 as u64) << 14) as i32;
+                let taper = Q14_ONE - ((s_q14 * 78) / 100);
+                let r_j =
+                    round_shift14_i64((155 + ((taper * 690) >> 14)) as i64 * sqrt_layer as i64)
+                        as i32;
+                let ang = (k as u32)
+                    .wrapping_mul(GOLDEN_ANGLE_PHASE)
+                    .wrapping_add((s_q14 as u32).wrapping_mul(180_000))
+                    .wrapping_sub(t_wave >> 2)
+                    .wrapping_add(h << 14);
+                let axial_jit = (((h >> 16) & 0xFF) as i32 - 128) * 2;
+                let pt = base
+                    .add(fr.axis.scale_q14(axial_jit))
+                    .add(fr.u.scale_q14(round_shift14_i64(
+                        cos_q14_from_phase_u32(ang) as i64 * r_j as i64,
+                    ) as i32))
+                    .add(fr.v.scale_q14(round_shift14_i64(
+                        sin_q14_from_phase_u32(ang) as i64 * r_j as i64,
+                    ) as i32));
+                if let Some((sx, sy, z_eye)) = self.project_q8(m, pt, cx_q8, cy_q8, fov_px) {
+                    let sin_env = sin_q14_from_phase_u32((u_q14 as u32) << 17).abs(); // sin(pi*u)
+                    let env_q8 = (isqrt_u64((sin_env as u64) << 14) >> 6).min(256) as u32;
+                    let core_boost_q8 = (294i32 - ((layer_q14 * 140) >> 14)).clamp(140, 294) as u32;
+                    let depth_q8 = if z_eye < self.z_cam_q14 + 2_950 {
+                        192u32
                     } else {
-                        // Branching future plumes concentrate past s = 0.56 -> 1.00 (`1W..1000Y`)
-                        9_200 + ((k as i32 * (Q14_ONE - 9_200)) / count as i32)
+                        76u32
                     };
+                    let att = ((((env_q8 * core_boost_q8) >> 8) * depth_q8) >> 8).min(290);
+                    splat_bilinear_q8(
+                        &mut self.hdr_buf,
+                        vw,
+                        vh,
+                        sx,
+                        sy,
+                        scale_rgb_q8(trunk_col, att),
+                    );
+                }
+            }
 
-                    let spine = eval_tentacle_point_q14(f, s_q14, branch, self.time_ms, &arm, &sec);
-                    // Delicate tapering organic filament spread
-                    let taper_q14 = Q14_ONE - ((s_q14 * 7) / 10);
-                    let unc_widen = if branch == FrondBranch::EquilibriumTrunk {
+            // 2. Three celestial future fronds (Antique Gold / Glacial Sapphire / Garnet Ruby)
+            //    + 2 curling gossamer wisps per frond, flowing organically from s=0.05..1.00.
+            let gold_gain =
+                (168u32 + ((sec.kardashev_1000y_q14.clamp(0, 24_576) as u32) >> 7)).clamp(150, 285);
+            let cyan_gain = (166u32
+                + (((arm.damper_energy_q14
+                    + sec.v_preserve_q14
+                    + (sec.offworld_v_preserve_q14 >> 1))
+                    .clamp(0, Q14_ONE) as u32
+                    * 150)
+                    >> 14))
+                .clamp(148, 315);
+            let crim_gain = (168u32
+                + (((rup * 220 + stress * 150) >> 14).max(0) as u32)
+                + if arm.is_anomaly { 105 } else { 0 }
+                + if arm.csd_warn { 50 } else { 0 })
+            .clamp(158, 345);
+            let crim_max_s =
+                (11_800 + ((rup.max((stress * 8) / 10) * 4_584) >> 14)).clamp(11_800, Q14_ONE);
+
+            let fronds: [(FrondBranch, [u16; 3], i32, u32, bool, u32); 3] = [
+                (
+                    FrondBranch::KardashevGold,
+                    scale_rgb_q8([238, 182, 74], gold_gain),
+                    Q14_ONE,
+                    0,
+                    false,
+                    256,
+                ),
+                (
+                    FrondBranch::DamperCyan,
+                    scale_rgb_q8([54, 214, 310], cyan_gain),
+                    15_728,
+                    1_431_655_765, // 120 deg
+                    false,
+                    272,
+                ),
+                (
+                    FrondBranch::EscalationCrimson,
+                    scale_rgb_q8([345, 58, 76], crim_gain),
+                    crim_max_s,
+                    2_863_311_530, // 240 deg
+                    true,
+                    302,
+                ),
+            ];
+
+            let unc_q14 = arm.epistemic_std_q14.clamp(0, Q14_ONE);
+            for (bi, &(branch, col, max_s, strand_phi, is_crim, speed_q8)) in
+                fronds.iter().enumerate()
+            {
+                const FROND_MOTES: usize = 116;
+                let branch_flow = ((flow_base_q14 as i64 * speed_q8 as i64) >> 8) as i32;
+                for k in 0..FROND_MOTES {
+                    let h = mix_hash_u32(
+                        (f as u32)
+                            .wrapping_mul(1_301)
+                            .wrapping_add((bi as u32) * 409)
+                            .wrapping_add(k as u32 * 53),
+                    );
+                    let jitter_u = (h & 0xFF) as i32;
+                    let u_q14 = ((k as i32 * Q14_ONE) / FROND_MOTES as i32
+                        + branch_flow
+                        + (f as i32 * 2_130)
+                        + jitter_u)
+                        & (Q14_ONE - 1);
+                    let s_q14 = 820 + (((u_q14 as i64 * (max_s - 820) as i64) >> 14) as i32);
+                    let mut pt = eval_tentacle_point_q14(f, s_q14, branch, t_ms, &arm, &sec);
+
+                    // Graceful wide Sophon-style organic plume fanning starting at s = 0.28 (4_588)
+                    let fan_q14 = if s_q14 > 4_588 {
+                        (((s_q14 - 4_588) as i64 * Q14_ONE as i64) / (Q14_ONE - 4_588) as i64)
+                            .clamp(0, Q14_ONE as i64) as i32
+                    } else {
                         0
-                    } else {
-                        arm.epistemic_std_q14.clamp(0, Q14_ONE) >> 5
                     };
-                    let spread_q14 = 380 + ((taper_q14 * 620) >> 14) + unc_widen;
-                    let phi = (k as u32)
-                        .wrapping_mul(GOLDEN_ANGLE_PHASE)
-                        .wrapping_sub(t_wave >> 1);
-                    let pt = spine
-                        .add(fr.u.scale_q14(round_shift14_i64(
-                            cos_q14_from_phase_u32(phi) as i64 * spread_q14 as i64,
-                        ) as i32))
-                        .add(fr.v.scale_q14(round_shift14_i64(
-                            sin_q14_from_phase_u32(phi) as i64 * spread_q14 as i64,
-                        ) as i32));
+                    let fan2 = round_shift14_i64(fan_q14 as i64 * fan_q14 as i64) as i32;
+                    // Gentle volumetric plume offset per frond color so plumes fan into airy 3D mist
+                    let (plume_u, plume_v) = match branch {
+                        FrondBranch::KardashevGold => (
+                            round_shift14_i64(fan2 as i64 * 3_100) as i32,
+                            round_shift14_i64(
+                                fan2 as i64
+                                    * ((sin_q14_from_phase_u32(
+                                        (s_q14 as u32)
+                                            .wrapping_mul(140_000)
+                                            .wrapping_sub(t_wave >> 1),
+                                    ) * 1_400)
+                                        >> 14) as i64,
+                            ) as i32,
+                        ),
+                        FrondBranch::DamperCyan => (
+                            -round_shift14_i64(fan2 as i64 * 1_450) as i32,
+                            round_shift14_i64(fan2 as i64 * 3_300) as i32,
+                        ),
+                        FrondBranch::EscalationCrimson => (
+                            -round_shift14_i64(fan2 as i64 * 2_950) as i32,
+                            -round_shift14_i64(fan2 as i64 * 2_100) as i32,
+                        ),
+                        FrondBranch::EquilibriumTrunk => (0, 0),
+                    };
+
+                    // Elongate distal tendrils smoothly (+28% reach) + fine sinuous ribbon undulation
+                    let out_ext = round_shift14_i64(fan_q14 as i64 * 6_800) as i32;
+                    let ribbon_ph = (s_q14 as u32)
+                        .wrapping_mul(310_000)
+                        .wrapping_sub(t_wave)
+                        .wrapping_add(strand_phi);
+                    let rib_u = round_shift14_i64(
+                        fan2 as i64 * ((sin_q14_from_phase_u32(ribbon_ph) * 2_100) >> 14) as i64,
+                    ) as i32;
+                    let rib_v = round_shift14_i64(
+                        fan2 as i64
+                            * ((cos_q14_from_phase_u32(ribbon_ph.wrapping_add(900_000_000))
+                                * 2_100)
+                                >> 14) as i64,
+                    ) as i32;
+
+                    // Fine 9-layer volumetric sheath (sleek silk threads + subtle ambient mist)
+                    let spread_idx_q14 = (((k % 9) as i32 * 2 + 1) * Q14_ONE) / 18;
+                    let sqrt_sp = isqrt_u64((spread_idx_q14 as u64) << 14) as i32;
+                    let sheath_base = 220
+                        + round_shift14_i64(
+                            (760 + ((unc_q14 * 1_100) >> 14)) as i64 * fan_q14 as i64,
+                        ) as i32;
+                    let sheath_r = round_shift14_i64(sheath_base as i64 * sqrt_sp as i64) as i32;
+                    let twist = (s_q14 as u32)
+                        .wrapping_mul(320_000)
+                        .wrapping_sub(t_wave)
+                        .wrapping_add(strand_phi)
+                        .wrapping_add((k as u32).wrapping_mul(GOLDEN_ANGLE_PHASE))
+                        .wrapping_add(h << 12);
+                    let axial_jit = (((h >> 16) & 0xFF) as i32 - 128) * 2;
+                    pt = pt
+                        .add(fr.axis.scale_q14(out_ext + axial_jit))
+                        .add(fr.u.scale_q14(rib_u))
+                        .add(fr.v.scale_q14(rib_v))
+                        .add(fr.u.scale_q14(
+                            plume_u
+                                + round_shift14_i64(
+                                    cos_q14_from_phase_u32(twist) as i64 * sheath_r as i64,
+                                ) as i32,
+                        ))
+                        .add(fr.v.scale_q14(
+                            plume_v
+                                + round_shift14_i64(
+                                    sin_q14_from_phase_u32(twist) as i64 * sheath_r as i64,
+                                ) as i32,
+                        ));
+
+                    if is_crim && fan_q14 > 1_600 {
+                        let jig = particle_agitation_jiggle_q14(
+                            stress.max(rup),
+                            arm.is_anomaly,
+                            (f * 53 + k) as u32,
+                            t_ms,
+                        );
+                        pt = pt.add(jig);
+                    }
 
                     if let Some((sx, sy, z_eye)) = self.project_q8(m, pt, cx_q8, cy_q8, fov_px) {
-                        let depth_q8 = if z_eye < self.z_cam_q14 + 3_200 {
-                            256u32
+                        let tw = 176u32
+                            + ((sin_q14_from_phase_u32(
+                                (k as u32).wrapping_mul(730_000_000).wrapping_sub(t_wave),
+                            )
+                            .abs()
+                                * 80)
+                                >> 14) as u32;
+                        let sin_env = sin_q14_from_phase_u32((u_q14 as u32) << 17).abs();
+                        let env_q8 = (isqrt_u64((sin_env as u64) << 14) >> 6).min(256) as u32;
+                        let tail_q8 = (256i32 - ((u_q14 * 90) >> 14)).clamp(150, 256) as u32;
+                        let core_q8 =
+                            (294i32 - ((spread_idx_q14 * 140) >> 14)).clamp(140, 294) as u32;
+                        let depth_q8 = if z_eye < self.z_cam_q14 + 3_277 {
+                            232u32
                         } else {
-                            112u32
+                            82u32
                         };
-                        let pulse = 180
-                            + ((sin_q14_from_phase_u32(phi.wrapping_add(t_wave)).abs() * 76) >> 14)
-                                as u32;
-                        let att = (((branch_gain_q8 * depth_q8) >> 8) * pulse) >> 8;
+                        let att = (((((((env_q8 * tail_q8) >> 8) * core_q8) >> 8) * tw) >> 8)
+                            * depth_q8)
+                            >> 8;
                         splat_bilinear_q8(
                             &mut self.hdr_buf,
                             vw,
                             vh,
                             sx,
                             sy,
-                            scale_rgb_q8(base_col, att),
+                            scale_rgb_q8(col, att),
                         );
+                    }
+                }
+
+                // 3. Two delicate curling dotted filigree wisps per frond (Sophon signature!)
+                for wisp_i in 0..2usize {
+                    let s_root = if wisp_i == 0 { 7_400 } else { 10_200 };
+                    if s_root >= max_s {
+                        continue;
+                    }
+                    let dir_sign: i32 = if wisp_i == 0 { 1 } else { -1 };
+                    const WISP_MOTES: usize = 44;
+                    let base_az = (f as u32)
+                        .wrapping_mul(536_870_912)
+                        .wrapping_add((bi as u32).wrapping_mul(1_431_655_765))
+                        .wrapping_add((wisp_i as u32).wrapping_mul(2_147_483_648));
+                    for wk in 0..WISP_MOTES {
+                        let hw = mix_hash_u32(
+                            (f as u32)
+                                .wrapping_mul(733)
+                                .wrapping_add((bi as u32) * 197)
+                                .wrapping_add((wisp_i as u32) * 89)
+                                .wrapping_add(wk as u32 * 29),
+                        );
+                        let wu_q14 = ((wk as i32 * Q14_ONE) / WISP_MOTES as i32
+                            + ((flow_base_q14 * 218) >> 8)
+                            + (wisp_i as i32 * 6_062)
+                            + ((hw & 0x3F) as i32))
+                            & (Q14_ONE - 1);
+                        let s_w = (s_root + ((wu_q14 * 5_400) >> 14)).min(max_s);
+                        let anchor = eval_tentacle_point_q14(f, s_w, branch, t_ms, &arm, &sec);
+                        let wu_sqrt = isqrt_u64((wu_q14 as u64) << 14) as i32;
+                        let wu15 = round_shift14_i64(wu_q14 as i64 * wu_sqrt as i64) as i32;
+                        let fan_amp = round_shift14_i64(
+                            wu15 as i64 * (3_600 + ((unc_q14 * 1_400) >> 14)) as i64,
+                        ) as i32;
+                        // Long graceful outward reach (+30%) with delicate sinuous S-wave along the dotted trail
+                        let out_reach = round_shift14_i64(wu_q14 as i64 * 7_600) as i32;
+                        let w_wave = (wu_q14 as u32)
+                            .wrapping_mul(185_000)
+                            .wrapping_sub(t_wave >> 1)
+                            .wrapping_add(base_az);
+                        let sin_rip =
+                            round_shift14_i64(sin_q14_from_phase_u32(w_wave) as i64 * 1_450) as i32;
+                        let cos_rip =
+                            round_shift14_i64(cos_q14_from_phase_u32(w_wave) as i64 * 1_100) as i32;
+                        let sweep_az = base_az
+                            .wrapping_add((wu_q14 as u32).wrapping_mul(22_000))
+                            .wrapping_sub(t_wave >> 2);
+                        let mist_u = ((hw >> 8) & 0xFF) as i32 - 128;
+                        let mist_v = ((hw >> 16) & 0xFF) as i32 - 128;
+                        let pt = anchor
+                            .add(fr.axis.scale_q14(out_reach))
+                            .add(fr.u.scale_q14(
+                                dir_sign
+                                    * round_shift14_i64(
+                                        cos_q14_from_phase_u32(sweep_az) as i64 * fan_amp as i64,
+                                    ) as i32
+                                    + round_shift14_i64(wu_q14 as i64 * sin_rip as i64) as i32
+                                    + mist_u,
+                            ))
+                            .add(fr.v.scale_q14(
+                                dir_sign
+                                    * round_shift14_i64(
+                                        sin_q14_from_phase_u32(sweep_az) as i64 * fan_amp as i64,
+                                    ) as i32
+                                    + round_shift14_i64(wu_q14 as i64 * cos_rip as i64) as i32
+                                    + mist_v,
+                            ));
+                        if let Some((sx, sy, z_eye)) = self.project_q8(m, pt, cx_q8, cy_q8, fov_px)
+                        {
+                            let sin_env = sin_q14_from_phase_u32((wu_q14 as u32) << 17).abs();
+                            let env_q8 = (isqrt_u64((sin_env as u64) << 14) >> 6).min(256) as u32;
+                            let tail_fade =
+                                (256i32 - ((wu_q14 * 120) >> 14)).clamp(110, 256) as u32;
+                            let depth_q8 = if z_eye < self.z_cam_q14 + 3_277 {
+                                182u32
+                            } else {
+                                62u32
+                            };
+                            let att = (((env_q8 * tail_fade) >> 8) * depth_q8) >> 8;
+                            splat_bilinear_q8(
+                                &mut self.hdr_buf,
+                                vw,
+                                vh,
+                                sx,
+                                sy,
+                                scale_rgb_q8(col, att),
+                            );
+                        }
                     }
                 }
             }
@@ -2106,38 +2441,53 @@ impl PrimeRadiant {
                 }
 
                 let p = &self.particles[i];
-                let is_hi = hovered == Some(i) || selected == Some(i);
+                let is_hov = hovered == Some(i);
+                let is_sel = selected == Some(i);
+                let is_hi = is_hov || is_sel;
+                let front = z_eye < self.z_cam_q14 + 4_096;
+                let depth_q8: u32 = if front { 236 } else { 88 };
+                let agitated = p.is_dragon_king || p.polarity > 0 || p.stress_q14 >= 6_554;
+
                 let col: [u16; 3] = match p.kind {
-                    ParticleKind::BaseDamper => [68, 245, 345], // Luminous glacial cyan base damper
+                    // Delicate glacial sapphire base damper (no opaque cyan collar around core)
+                    ParticleKind::BaseDamper => [48, 186, 268],
                     ParticleKind::VerifiedSnippet => {
                         if p.polarity > 0 {
-                            [340, 118, 108]
+                            [355, 58, 76] // Garnet ruby acute shock
                         } else if p.polarity < 0 {
-                            [72, 248, 215] // Mint-cyan stabilizing verified trace
+                            [54, 218, 295] // Glacial sapphire stabilizing trace
                         } else {
-                            [265, 224, 134] // Champagne-gold verified intelligence orb
+                            [242, 186, 80] // Antique champagne-gold verified star
                         }
                     }
                     ParticleKind::StructuralMechanism => {
                         if p.is_dragon_king {
-                            [360, 82, 92]
+                            [370, 58, 78]
                         } else if p.polarity > 0 {
-                            [310, 112, 92]
+                            [325, 72, 82]
                         } else {
-                            [228, 192, 108]
+                            [228, 174, 76]
                         }
                     }
                 };
-                let radius: i32 = if is_hi {
-                    5
-                } else if p.kind == ParticleKind::VerifiedSnippet {
+                // Razor-fine pinpoint stardust stars (radius=2 default, never clunky cotton balls)
+                let radius: i32 = if is_hi || p.is_dragon_king {
                     4
-                } else if p.kind == ParticleKind::BaseDamper {
+                } else if p.polarity > 0 || p.stress_q14 >= 8_192 {
                     3
                 } else {
                     2
                 };
-                let gain = if is_hi { 320u32 } else { 235u32 };
+                let base_gain: u32 = if is_hi {
+                    275
+                } else if p.kind == ParticleKind::BaseDamper {
+                    155
+                } else if p.kind == ParticleKind::VerifiedSnippet {
+                    215
+                } else {
+                    175
+                };
+                let gain = (base_gain * depth_q8) >> 8;
                 splat_soft_orb_hdr_q8(
                     &mut self.hdr_buf,
                     vw,
@@ -2147,6 +2497,64 @@ impl PrimeRadiant {
                     radius,
                     scale_rgb_q8(col, gain),
                 );
+
+                // Delicate rotating stardust reticle on hovered or selected star
+                if is_hi {
+                    let ret_col = if is_sel {
+                        [275u16, 224, 132]
+                    } else {
+                        [196u16, 220, 255]
+                    };
+                    let rot_phase = (self.time_ms as u32).wrapping_mul(380_000);
+                    draw_stardust_ring_hdr_q8(
+                        &mut self.hdr_buf,
+                        vw,
+                        vh,
+                        sx_q8,
+                        sy_q8,
+                        11 * 256,
+                        14,
+                        rot_phase,
+                        ret_col,
+                    );
+                    if is_sel {
+                        draw_stardust_ring_hdr_q8(
+                            &mut self.hdr_buf,
+                            vw,
+                            vh,
+                            sx_q8,
+                            sy_q8,
+                            16 * 256,
+                            18,
+                            0u32.wrapping_sub(rot_phase >> 1),
+                            scale_rgb_q8(ret_col, 148),
+                        );
+                    }
+                }
+
+                // Subtle expanding ruby stardust pulse on front-facing agitated / Dragon-King nodes
+                if front && agitated {
+                    let phase_q8 = (((self.time_ms * 192) / 1_000) as u32
+                        + (p.id as u32).wrapping_mul(43))
+                        & 0xFF;
+                    let max_r = if p.is_dragon_king { 18u32 } else { 11u32 };
+                    let pulse_r_q8 = (6 * 256 + max_r * phase_q8) as i32;
+                    let fade_q8 =
+                        ((256 - phase_q8) * if p.is_dragon_king { 220 } else { 135 }) >> 8;
+                    draw_stardust_ring_hdr_q8(
+                        &mut self.hdr_buf,
+                        vw,
+                        vh,
+                        sx_q8,
+                        sy_q8,
+                        pulse_r_q8,
+                        if p.is_dragon_king { 16 } else { 12 },
+                        (self.time_ms as u32)
+                            .wrapping_mul(310_000)
+                            .wrapping_add(p.id as u32),
+                        scale_rgb_q8([300, 52, 64], fade_q8),
+                    );
+                }
             } else {
                 self.particles[i].visible = false;
             }
@@ -2166,7 +2574,7 @@ impl PrimeRadiant {
             self.bloom_b.resize(bn, [0, 0, 0]);
         }
 
-        // 4x4 box downsample into 1/4-res bloom buffer
+        // 4x4 thresholded bloom downsample (max > 48, (3*avg + max)/6 -> airy optical halo, zero haze mud)
         for by in 0..bh {
             let y0 = by * 4;
             let y1 = (y0 + 4).min(vh);
@@ -2174,6 +2582,7 @@ impl PrimeRadiant {
                 let x0 = bx * 4;
                 let x1 = (x0 + 4).min(vw);
                 let mut acc = [0u32; 3];
+                let mut max_c = [0u16; 3];
                 let mut cnt = 0u32;
                 for y in y0..y1 {
                     let row = y * vw;
@@ -2182,15 +2591,30 @@ impl PrimeRadiant {
                         acc[0] += px[0] as u32;
                         acc[1] += px[1] as u32;
                         acc[2] += px[2] as u32;
+                        if px[0] > max_c[0] {
+                            max_c[0] = px[0];
+                        }
+                        if px[1] > max_c[1] {
+                            max_c[1] = px[1];
+                        }
+                        if px[2] > max_c[2] {
+                            max_c[2] = px[2];
+                        }
                         cnt += 1;
                     }
                 }
-                let c = cnt.max(1);
-                self.bloom_a[by * bw + bx] = [
-                    (acc[0] / c).min(u16::MAX as u32) as u16,
-                    (acc[1] / c).min(u16::MAX as u32) as u16,
-                    (acc[2] / c).min(u16::MAX as u32) as u16,
-                ];
+                if cnt > 0 && (max_c[0] > 48 || max_c[1] > 48 || max_c[2] > 48) {
+                    let avg0 = acc[0] / cnt;
+                    let avg1 = acc[1] / cnt;
+                    let avg2 = acc[2] / cnt;
+                    self.bloom_a[by * bw + bx] = [
+                        ((avg0 * 3 + max_c[0] as u32) / 6).min(u16::MAX as u32) as u16,
+                        ((avg1 * 3 + max_c[1] as u32) / 6).min(u16::MAX as u32) as u16,
+                        ((avg2 * 3 + max_c[2] as u32) / 6).min(u16::MAX as u32) as u16,
+                    ];
+                } else {
+                    self.bloom_a[by * bw + bx] = [0, 0, 0];
+                }
             }
         }
 
@@ -2236,45 +2660,47 @@ impl PrimeRadiant {
             }
         }
 
-        let lut = &filmic_lut().aces_srgb;
-        let bg_r = (COL_OBSIDIAN_VOID >> 16) & 0xFF;
-        let bg_g = (COL_OBSIDIAN_VOID >> 8) & 0xFF;
-        let bg_b = COL_OBSIDIAN_VOID & 0xFF;
+        let luts = filmic_lut();
+        let max_bx = bw.saturating_sub(1);
+        let max_by = bh.saturating_sub(1);
 
         for y in 0..vh {
             let dst_row = (vp.y0 + y) * fb_w + vp.x0;
             let src_row = y * vw;
-            let by_q8 = (y * 64).min((bh.saturating_sub(1)) * 256);
-            let by0 = by_q8 >> 8;
-            let by1 = (by0 + 1).min(bh - 1);
-            let fy = (by_q8 & 0xFF) as u32;
-            let ify = 256 - fy;
+            let fy_q8 = (y * 64).saturating_sub(96);
+            let by0 = (fy_q8 >> 8).min(max_by);
+            let by1 = (by0 + 1).min(max_by);
+            let wy = (fy_q8 & 0xFF) as u32;
+            let iwy = 256 - wy;
+            let row0 = by0 * bw;
+            let row1 = by1 * bw;
 
             for x in 0..vw {
-                let bx_q8 = (x * 64).min((bw.saturating_sub(1)) * 256);
-                let bx0 = bx_q8 >> 8;
-                let bx1 = (bx0 + 1).min(bw - 1);
-                let fx = (bx_q8 & 0xFF) as u32;
-                let ifx = 256 - fx;
+                let fx_q8 = (x * 64).saturating_sub(96);
+                let bx0 = (fx_q8 >> 8).min(max_bx);
+                let bx1 = (bx0 + 1).min(max_bx);
+                let wx = (fx_q8 & 0xFF) as u32;
+                let iwx = 256 - wx;
 
-                let p00 = self.bloom_a[by0 * bw + bx0];
-                let p10 = self.bloom_a[by0 * bw + bx1];
-                let p01 = self.bloom_a[by1 * bw + bx0];
-                let p11 = self.bloom_a[by1 * bw + bx1];
+                let p00 = self.bloom_a[row0 + bx0];
+                let p10 = self.bloom_a[row0 + bx1];
+                let p01 = self.bloom_a[row1 + bx0];
+                let p11 = self.bloom_a[row1 + bx1];
+
+                let bl0 = (((p00[0] as u32 * iwx + p10[0] as u32 * wx) * iwy
+                    + (p01[0] as u32 * iwx + p11[0] as u32 * wx) * wy)
+                    >> 16) as usize;
+                let bl1 = (((p00[1] as u32 * iwx + p10[1] as u32 * wx) * iwy
+                    + (p01[1] as u32 * iwx + p11[1] as u32 * wx) * wy)
+                    >> 16) as usize;
+                let bl2 = (((p00[2] as u32 * iwx + p10[2] as u32 * wx) * iwy
+                    + (p01[2] as u32 * iwx + p11[2] as u32 * wx) * wy)
+                    >> 16) as usize;
 
                 let hdr = self.hdr_buf[src_row + x];
-                let mut rgb = [0u32; 3];
-                for ch in 0..3 {
-                    let top = (p00[ch] as u32 * ifx + p10[ch] as u32 * fx) >> 8;
-                    let bot = (p01[ch] as u32 * ifx + p11[ch] as u32 * fx) >> 8;
-                    let bl = (top * ify + bot * fy) >> 8;
-                    // Combine crisp HDR core + 1.35x optical bloom into [0..4095] ACES domain
-                    let total = (hdr[ch] as u32 + ((bl * 345) >> 8)).min(4095) as usize;
-                    rgb[ch] = lut[total] as u32;
-                }
-                let r = rgb[0].max(bg_r);
-                let g = rgb[1].max(bg_g);
-                let b = rgb[2].max(bg_b);
+                let r = luts.ethereal_r[(hdr[0] as usize + bl0).min(1023)] as u32;
+                let g = luts.ethereal_g[(hdr[1] as usize + bl1).min(1023)] as u32;
+                let b = luts.ethereal_b[(hdr[2] as usize + bl2).min(1023)] as u32;
                 fb[dst_row + x] = (r << 16) | (g << 8) | b;
             }
         }
@@ -2336,7 +2762,7 @@ impl PrimeRadiant {
         let lh_m = fm + 4;
         let adv = font_advance_px(fm).max(1);
         let max_card_w = (vp.width().saturating_sub(pad * 2)).min(740);
-        let card_h = (geo.font_body + lh_m * 6 + 32).min(vp.height() / 3);
+        let card_h = (geo.font_body + lh_m * 4 + 24).min(vp.height() / 3);
         let cx0 = vp.x0 + vp.width().saturating_sub(max_card_w) / 2;
         let card = RectI32 {
             x0: cx0,
@@ -2565,6 +2991,41 @@ fn splat_soft_orb_hdr_q8(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_stardust_ring_hdr_q8(
+    buf: &mut [[u16; 3]],
+    w: usize,
+    h: usize,
+    cx_q8: i32,
+    cy_q8: i32,
+    radius_q8: i32,
+    motes: usize,
+    rot_phase: u32,
+    rgb: [u16; 3],
+) {
+    if motes == 0 {
+        return;
+    }
+    let step = (u32::MAX / motes as u32).wrapping_add(1);
+    for k in 0..motes {
+        let ang = rot_phase.wrapping_add((k as u32).wrapping_mul(step));
+        let c = cos_q14_from_phase_u32(ang) as i64;
+        let s = sin_q14_from_phase_u32(ang) as i64;
+        let px_q8 = cx_q8 + ((c * radius_q8 as i64) >> 14) as i32;
+        let py_q8 = cy_q8 + ((s * radius_q8 as i64) >> 14) as i32;
+        let tw = 166u32
+            + ((sin_q14_from_phase_u32(
+                (k as u32)
+                    .wrapping_mul(980_000_000)
+                    .wrapping_add(rot_phase << 1),
+            )
+            .abs()
+                * 90)
+                >> 14) as u32;
+        splat_bilinear_q8(buf, w, h, px_q8, py_q8, scale_rgb_q8(rgb, tw));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2769,19 +3230,27 @@ mod tests {
 
     #[test]
     fn pure_integer_aces_lut_is_monotone_and_matches_filmic_curve() {
-        let lut = &filmic_lut().aces_srgb;
-        assert_eq!(lut[0], 0);
-        assert!(lut[4095] >= 250);
-        for i in 1..4096 {
-            assert!(
-                lut[i] >= lut[i - 1],
-                "ACES LUT non-monotone at {i}: {} < {}",
-                lut[i],
-                lut[i - 1]
-            );
+        let luts = filmic_lut();
+        assert_eq!(luts.ethereal_r[0], ((COL_OBSIDIAN_VOID >> 16) & 0xFF) as u8);
+        assert_eq!(luts.ethereal_g[0], ((COL_OBSIDIAN_VOID >> 8) & 0xFF) as u8);
+        assert_eq!(luts.ethereal_b[0], (COL_OBSIDIAN_VOID & 0xFF) as u8);
+        assert!(luts.ethereal_r[1023] >= 245);
+        for lut in [&luts.ethereal_r, &luts.ethereal_g, &luts.ethereal_b] {
+            for i in 1..1024 {
+                assert!(
+                    lut[i] >= lut[i - 1],
+                    "Ethereal ACES LUT non-monotone at {i}: {} < {}",
+                    lut[i],
+                    lut[i - 1]
+                );
+            }
         }
-        // Known mid-tone sanity check (x=1.0 -> index 256 -> ACES ~0.803 -> sRGB ~231)
-        assert!((lut[256] as i32 - 231).abs() <= 2, "lut[256]={}", lut[256]);
+        // Known mid-tone sanity check (x=1.0 -> index 260 -> ACES 0.8038 -> y^(1/1.45)=0.8602 -> R≈220)
+        assert!(
+            (luts.ethereal_r[260] as i32 - 220).abs() <= 2,
+            "ethereal_r[260]={}",
+            luts.ethereal_r[260]
+        );
     }
 
     #[test]

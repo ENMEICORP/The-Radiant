@@ -875,9 +875,9 @@ impl TelemetryHud {
             self.top_dampers.push(d.clone());
         }
 
-        // Brick 6 Eq. 26 MZ-CK Short-to-Medium Cones (+1W, +1M, +3M, +6M)
+        // Brick 6 Eq. 26 MZ-CK Short-to-Medium Cones (exact 1:1 on canonical 1W, 1M, 1Q, 1Y grid)
         let target_weeks: [(u32, &'static str); 4] =
-            [(1, "+1W"), (4, "+1M"), (13, "+3M"), (26, "+6M")];
+            [(1, "+1W"), (4, "+1M"), (13, "+3M"), (52, "+1Y")];
         for (slot, &(w_target, lbl)) in target_weeks.iter().enumerate() {
             if let Some(pt) = report
                 .secular
@@ -900,34 +900,32 @@ impl TelemetryHud {
             }
         }
 
-        // Brick 6 Eq. 22 Deep-Time Civilization Cones (1Y..1000Y)
-        let target_yrs: [u16; 6] = [1, 10, 50, 100, 500, 1000];
-        for (slot, &yr_target) in target_yrs.iter().enumerate() {
-            if let Some(c) = report
-                .secular
-                .civilization
-                .horizons
-                .iter()
-                .min_by_key(|h| h.horizon_yr.abs_diff(yr_target))
-            {
-                self.deep_horizons[slot] = DeepHorizonView {
-                    horizon_yr: c.horizon_yr,
-                    kardashev_mean_q14: c.kardashev_mean_q14,
-                    survival_mean_q14: c
-                        .survival_mean_q14
-                        .clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14),
-                    survival_lo_q14: c
-                        .survival_lo_q14
-                        .clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14),
-                    survival_hi_q14: c
-                        .survival_hi_q14
-                        .clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14),
-                    c_leo_mean_usd: c.c_leo_mean_usd,
-                    offworld_redundancy_q14: c.offworld_redundancy_q14,
-                };
-                if yr_target == 100 {
-                    self.offworld_redundancy_100y_q14 = c.offworld_redundancy_q14;
-                }
+        // Brick 6 Eq. 22 Deep-Time Civilization Cones (exact 1:1 on all 6 horizons: 1Y, 5Y, 20Y, 50Y, 100Y, 1000Y)
+        for (slot, c) in report
+            .secular
+            .civilization
+            .horizons
+            .iter()
+            .take(self.deep_horizons.len())
+            .enumerate()
+        {
+            self.deep_horizons[slot] = DeepHorizonView {
+                horizon_yr: c.horizon_yr,
+                kardashev_mean_q14: c.kardashev_mean_q14,
+                survival_mean_q14: c
+                    .survival_mean_q14
+                    .clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14),
+                survival_lo_q14: c
+                    .survival_lo_q14
+                    .clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14),
+                survival_hi_q14: c
+                    .survival_hi_q14
+                    .clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14),
+                c_leo_mean_usd: c.c_leo_mean_usd,
+                offworld_redundancy_q14: c.offworld_redundancy_q14,
+            };
+            if c.horizon_yr == 100 {
+                self.offworld_redundancy_100y_q14 = c.offworld_redundancy_q14;
             }
         }
         self.law0_v_preserve_q14 = report.secular.civilization.law0_v_preserve_q14;
@@ -954,21 +952,41 @@ impl TelemetryHud {
         self.bfp_wake_reason = report.bfp_wake_reason;
         self.evolution_quarantined = report.evolution_quarantined;
 
-        // Ingest verified claims into curated snippets ring (strict primary FieldId lock)
-        let corrob = report.consensus.distinct_hosts.clamp(1, 255) as u8;
-        let blocs = report.consensus.distinct_blocs.clamp(1, 6) as u8;
+        // Ingest verified claims into curated snippets ring (strict primary FieldId lock
+        // and exact per-axis bloc corroboration — never over-reports bloc count).
+        let mut axis_bloc_masks = [0u8; NUM_FIELDS];
+        let mut axis_claim_counts = [0u8; NUM_FIELDS];
         for claim in &report.consensus.claims {
             if !matches!(
                 claim.disposition,
                 ClaimDisposition::Accepted | ClaimDisposition::AcceptedSybilCollapsed
-            ) {
+            ) || claim.effective_weight_q14 <= 0
+            {
                 continue;
             }
+            let fi = claim.projection.primary_field().index();
+            let bit = 1u8 << ((claim.bloc as u8) & 7);
+            axis_bloc_masks[fi] |= bit;
+            axis_claim_counts[fi] = axis_claim_counts[fi].saturating_add(1);
+        }
+
+        for claim in &report.consensus.claims {
+            if !matches!(
+                claim.disposition,
+                ClaimDisposition::Accepted | ClaimDisposition::AcceptedSybilCollapsed
+            ) || claim.effective_weight_q14 <= 0
+            {
+                continue;
+            }
+            let fi = claim.projection.primary_field().index();
+            let claim_blocs = (axis_bloc_masks[fi].count_ones() as u8)
+                .clamp(1, report.consensus.distinct_blocs.clamp(1, 6) as u8);
+            let claim_corrob = axis_claim_counts[fi].clamp(1, 255);
             self.push_verified_claim(
                 claim,
                 report.timestamp_utc_s,
-                corrob,
-                blocs,
+                claim_corrob,
+                claim_blocs,
                 report.evolution_quarantined,
             );
         }
@@ -984,6 +1002,13 @@ impl TelemetryHud {
         distinct_blocs: u8,
         is_bfp_trace: bool,
     ) {
+        if !matches!(
+            claim.disposition,
+            ClaimDisposition::Accepted | ClaimDisposition::AcceptedSybilCollapsed
+        ) || claim.effective_weight_q14 <= 0
+        {
+            return;
+        }
         let primary = claim.projection.primary_field();
         let mut best_sec: Option<(FieldId, i16)> = None;
         for f in 0..NUM_FIELDS {
@@ -1113,27 +1138,67 @@ pub fn fmt_q14_fixed2(v_q14: i32) -> String {
     }
 }
 
-/// Formats Law-1 capped rupture probability with 1 decimal when >= 90% so `< 95%` cap is visible.
+/// Formats Law-1 capped probability in pure-integer 1-decimal tenths, truncated strictly downward
+/// so `15_564 / 16_384 = 94.995%` always displays `"94.9%"` (`< 95.0%`) and small nonzero risks
+/// (`e.g. 0.3%`) are never flattened to `"0%"`.
 pub fn fmt_law1_pct(prob_q14: i16) -> String {
     let capped = (prob_q14 as i32).clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14 as i32);
-    // Truncate tenths strictly downward so Law-1 15_564/16_384 = 94.995% displays "94.9%" (< 95.0%).
-    let tenths = ((capped as i64) * 1000) / Q14_ONE as i64;
-    if tenths >= 900 {
-        format!("{}.{}%", tenths / 10, tenths % 10)
-    } else {
-        format!("{}%", (tenths + 5) / 10)
+    let tenths = (((capped as i64) * 1000) / Q14_ONE as i64).min(949);
+    format!("{}.{}%", tenths / 10, tenths % 10)
+}
+
+/// Formats Law-1 epistemic standard deviation `±σ` in pure-integer 1-decimal tenths.
+/// Any strictly positive uncertainty displays at least `"0.1%"` (never fake Dirac `"±0.0%"`).
+pub fn fmt_q14_std_pct(std_q14: i32) -> String {
+    if std_q14 <= 0 {
+        return String::from("0.0%");
     }
+    let tenths =
+        ((((std_q14 as i64) * 1000) + (Q14_ONE as i64 / 2)) / Q14_ONE as i64).clamp(1, 999);
+    format!("{}.{}%", tenths / 10, tenths % 10)
 }
 
 fn fmt_bytes_compact(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 {
-        let tenths = (bytes * 10) / (1024 * 1024);
+    const GIB: u64 = 1024 * 1024 * 1024;
+    const MIB: u64 = 1024 * 1024;
+    if bytes >= GIB {
+        let tenths = (bytes * 10) / GIB;
+        format!("{}.{}GB", tenths / 10, tenths % 10)
+    } else if bytes >= MIB {
+        let tenths = (bytes * 10) / MIB;
         format!("{}.{}MB", tenths / 10, tenths % 10)
     } else if bytes >= 1024 {
         format!("{}KB", bytes / 1024)
     } else {
         format!("{bytes}B")
     }
+}
+
+/// Word-boundary wrapper for drawer lines (zero clipping on right margin).
+fn wrap_words_to_cols(text: &str, max_cols: usize, max_lines: usize) -> Vec<String> {
+    let limit = max_cols.max(8);
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let wlen = word.chars().count();
+        let clen = cur.chars().count();
+        if clen == 0 {
+            cur.push_str(word);
+        } else if clen + 1 + wlen <= limit {
+            cur.push(' ');
+            cur.push_str(word);
+        } else {
+            lines.push(cur);
+            if lines.len() >= max_lines {
+                return lines;
+            }
+            cur = String::from(word);
+        }
+    }
+    if !cur.is_empty() && lines.len() < max_lines {
+        lines.push(cur);
+    }
+    lines
 }
 
 // =========================================================================
@@ -1537,7 +1602,7 @@ fn render_left_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
             break;
         }
         let r_str = fmt_law1_pct(hud.field_rupture_q14[f]);
-        let std_pct = q14_to_pct_u32(hud.field_epistemic_std_q14[f] as i32);
+        let std_str = fmt_q14_std_pct(hud.field_epistemic_std_q14[f] as i32);
         let tag = if hud.starved {
             "STARV"
         } else if hud.field_dragon_king[f] {
@@ -1562,13 +1627,13 @@ fn render_left_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
             COL_ALABASTER
         };
 
-        let line = if cols_m >= 34 {
+        let line = if cols_m >= 36 {
             format!(
-                "{} {:<11} R:{:>4} ±{:>2}% {}",
-                FIELD_CODES[f], FIELD_HUMAN_NAMES[f], r_str, std_pct, tag
+                "{} {:<11} R:{:>5} ±{:>5} {}",
+                FIELD_CODES[f], FIELD_HUMAN_NAMES[f], r_str, std_str, tag
             )
         } else {
-            format!("{} R:{:>4} ±{:>2}% {}", FIELD_CODES[f], r_str, std_pct, tag)
+            format!("{} R:{:>5} ±{:>5} {}", FIELD_CODES[f], r_str, std_str, tag)
         };
         draw_text_aa(fb, geo.fb_w, geo.fb_h, ix, y, &line, fm, row_col, cols_m);
         y += fm + 2;
@@ -1624,7 +1689,10 @@ fn render_left_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         y += 5;
 
         let sim_pct = q14_to_pct_u32(hud.spinor_similarity_q14 as i32);
-        let spin_line = format!("SU(2)256 Pool:{}  Match:{}%", hud.spinor_pool_size, sim_pct);
+        let spin_line = format!(
+            "SU(2)^256 Pool:{}  Match:{}%",
+            hud.spinor_pool_size, sim_pct
+        );
         draw_text_aa(
             fb, geo.fb_w, geo.fb_h, ix, y, &spin_line, fm, COL_SILVER, cols_m,
         );
@@ -1673,14 +1741,22 @@ fn render_left_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         draw_hline(fb, geo.fb_w, geo.fb_h, ix, ix + iw, y, COL_HAIRLINE);
         y += 5;
 
+        let (q_tag, q_col) = if hud.link_state != LinkState::Online {
+            (hud.link_state.label(), COL_CRIMSON)
+        } else if hud.active_blocs >= 3 {
+            ("QUORUM", COL_MINT)
+        } else if hud.active_blocs >= 2 {
+            ("PARTIAL", COL_GOLD)
+        } else if hud.tick_id <= 3 {
+            ("WARMING", COL_GOLD)
+        } else {
+            ("LOW-QUORUM", COL_GOLD)
+        };
         let q_line = format!(
             "Feeds {}/{} • Blocs {}/6 • {}",
-            hud.feeds_healthy,
-            hud.feeds_total,
-            hud.active_blocs,
-            hud.link_state.label()
+            hud.feeds_healthy, hud.feeds_total, hud.active_blocs, q_tag
         );
-        draw_text_aa(fb, geo.fb_w, geo.fb_h, ix, y, &q_line, fm, COL_MINT, cols_m);
+        draw_text_aa(fb, geo.fb_w, geo.fb_h, ix, y, &q_line, fm, q_col, cols_m);
         y += lh_m;
 
         let eq18 = format!(
@@ -1691,7 +1767,7 @@ fn render_left_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         y += lh_m;
 
         let eq17 = format!(
-            "Eq.17 Auto-Audit: E={} (ep.{})",
+            "Eq.17 E-val: {}/20 (ep.{})",
             fmt_q14_fixed2(hud.audit_e_q14),
             hud.audit_epoch
         );
@@ -1740,7 +1816,7 @@ fn render_left_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         geo.fb_h,
         ix,
         panel.y1.saturating_sub(fm + 8),
-        "Click orb to inspect • [P] Pin • [H] Codex",
+        "Click orb to inspect • [P] Pin • [?] Codex",
         fm,
         COL_SLATE_DIM,
         cols_m,
@@ -1825,9 +1901,9 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         String::from("P(Rupture)±σ: ABSTAINING (STARVED)")
     } else {
         format!(
-            "P(Rupture)±σ: {} ± {}% (Law 1 <95%)",
+            "P(Rupture)±σ: {} ± {} (Law 1 <95%)",
             fmt_law1_pct(hud.systemic_rupture_q14),
-            q14_to_pct_u32(hud.systemic_epistemic_std_q14 as i32)
+            fmt_q14_std_pct(hud.systemic_epistemic_std_q14 as i32)
         )
     };
     let prup_col = if hud.starved {
@@ -1848,7 +1924,7 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         "NORMAL"
     };
     let rmt_line = format!(
-        "RMT Sync: {} • Out:{} BBP:{} λ1:{}",
+        "RMT Sync: {} • Out:{} ΔBBP:{} λ1:{}",
         rmt_state,
         hud.rmt_upper_outliers,
         fmt_q14_fixed2(hud.rmt_bbp_gap_q14),
@@ -1878,13 +1954,21 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
     } else {
         "STABLE"
     };
-    let flow_line = format!(
-        "Driver: {}→{} • det:{} [{}]",
-        hud.te_dominant_src.code(),
-        hud.te_dominant_dst.code(),
-        fmt_q14_fixed2(hud.bif_det_q14),
-        bif_tag
-    );
+    let flow_line = if hud.te_max_q14 <= 0 || hud.te_dominant_src == hud.te_dominant_dst {
+        format!(
+            "Driver: NONE (EQ) • det:{} [{}]",
+            fmt_q14_fixed2(hud.bif_det_q14),
+            bif_tag
+        )
+    } else {
+        format!(
+            "Driver: {}→{} • det:{} [{}]",
+            hud.te_dominant_src.code(),
+            hud.te_dominant_dst.code(),
+            fmt_q14_fixed2(hud.bif_det_q14),
+            bif_tag
+        )
+    };
     draw_text_aa(
         fb, geo.fb_w, geo.fb_h, ix, y, &flow_line, fm, COL_SLATE, cols_m,
     );
@@ -1898,7 +1982,7 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
             geo.fb_h,
             ix,
             y,
-            "NEAR HORIZONS (EQ.26  +1W..+6M)",
+            "NEAR HORIZONS (EQ.26  +1W..+1Y)",
             fm,
             COL_GOLD,
             cols_m,
@@ -1912,11 +1996,11 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
                 break;
             }
             let line = format!(
-                "{:<3} R:{:>4}  Hi:{:>4}  ±{:>2}%",
+                "{:<3} R:{:>5}  Hi:{:>5}  ±{:>5}",
                 h.label,
                 fmt_law1_pct(h.rupture_mean_q14),
                 fmt_law1_pct(h.rupture_hi_q14),
-                q14_to_pct_u32(h.rupture_std_q14 as i32)
+                fmt_q14_std_pct(h.rupture_std_q14 as i32)
             );
             draw_text_aa(fb, geo.fb_w, geo.fb_h, ix, y, &line, fm, COL_SILVER, cols_m);
             y += fm + 2;
@@ -1984,15 +2068,15 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
             if y + lh_m + 3 > bottom_limit {
                 break;
             }
-            let surv_pct = q14_to_pct_u32(dh.survival_mean_q14 as i32);
+            let surv_str = fmt_law1_pct(dh.survival_mean_q14);
             let line = format!(
-                "{:>4}Y K:{} S:{:>2}% ${}/kg",
+                "{:>4}Y K:{} S:{:>5} ${}/kg",
                 dh.horizon_yr,
                 fmt_q14_fixed2(dh.kardashev_mean_q14),
-                surv_pct,
+                surv_str,
                 dh.c_leo_mean_usd
             );
-            let col = if surv_pct < 60 {
+            let col = if dh.survival_mean_q14 < 9_830 {
                 COL_CRIMSON
             } else if dh.horizon_yr >= 100 {
                 COL_CYAN
@@ -2034,9 +2118,9 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
 
         if y + lh_m <= bottom_limit {
             let vpres = format!(
-                "Law-0 V_preserve:+{}% • Off-World:{}%",
-                q14_to_pct_u32(hud.law0_v_preserve_q14 as i32),
-                q14_to_pct_u32(hud.offworld_redundancy_100y_q14 as i32)
+                "Law-0 V_pres:+{} • Off-World(100Y):{}",
+                fmt_law1_pct(hud.law0_v_preserve_q14),
+                fmt_law1_pct(hud.offworld_redundancy_100y_q14)
             );
             draw_text_aa(fb, geo.fb_w, geo.fb_h, ix, y, &vpres, fm, COL_CYAN, cols_m);
             y += lh_m + 5;
@@ -2073,6 +2157,7 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
                 cols_m,
             );
         } else {
+            let wrap_cols = cols_m.saturating_sub(1).max(16);
             for d in hud.top_dampers.iter().take(3) {
                 if y + lh_m * 2 > bottom_limit {
                     break;
@@ -2081,18 +2166,24 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
                 let head = format!("do({}) → -{}% cascade energy", d.field.code(), red_pct);
                 draw_text_aa(fb, geo.fb_w, geo.fb_h, ix, y, &head, fm, COL_CYAN, cols_m);
                 y += lh_m;
-                draw_text_aa(
-                    fb,
-                    geo.fb_w,
-                    geo.fb_h,
-                    ix + 6,
-                    y,
-                    &d.damper_title,
-                    fm,
-                    COL_SILVER,
-                    cols_m.saturating_sub(1),
-                );
-                y += lh_m + 2;
+                for wline in wrap_words_to_cols(&d.damper_title, wrap_cols, 2) {
+                    if y + lh_m > bottom_limit {
+                        break;
+                    }
+                    draw_text_aa(
+                        fb,
+                        geo.fb_w,
+                        geo.fb_h,
+                        ix + 6,
+                        y,
+                        &wline,
+                        fm,
+                        COL_SILVER,
+                        wrap_cols,
+                    );
+                    y += lh_m;
+                }
+                y += 2;
             }
         }
     }
@@ -2369,7 +2460,7 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
             (
                 "ANATOMY OF EACH DENDRITE (0 TO 1000 YEARS)",
                 COL_CYAN,
-                "Each arm maps structural time outward from the core: [BASE 0.06..0.16] cyan homeostatic dampers (stabilizing shock absorbers); [BASE 0.17..0.30] canonical structural mechanisms; [MID-TRUNK 0.34..0.66] verified live world snippets placed strictly on their true domain axis with collision spacing; [OUTER CROWN 0.68..1.00] branching possible futures (+1W..+6M and 1Y..1000Y).",
+                "Each arm maps structural time outward from the core: [BASE 0.06..0.16] cyan homeostatic dampers (stabilizing shock absorbers); [BASE 0.17..0.30] canonical structural mechanisms; [MID-TRUNK 0.34..0.66] verified live world snippets placed strictly on their true domain axis with collision spacing; [OUTER CROWN 0.68..1.00] branching possible futures (+1W..+1Y and 1Y..1000Y).",
             ),
             (
                 "COLOR SEMANTICS & BOTANICAL ENTROPY FILAMENTS",
@@ -3644,5 +3735,58 @@ mod tests {
             let lit = fb.iter().filter(|&&px| px != COL_OBSIDIAN_VOID).count();
             assert!(lit > 50_000, "Codex tab {tab} produced sparse render");
         }
+    }
+
+    #[test]
+    fn scientific_hud_invariants_horizons_law1_floor_rejected_claim_gate_and_wrap() {
+        use crate::ingest::clean::{EpistemicDensity, NoiseCategory};
+        use crate::ingest::quant_parser::QuantReport;
+        use crate::math::spinor::GhrrVector;
+        use crate::ontology::taxonomy::FieldProjection;
+
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let mut orch = RadiantLiveOrchestrator::new(&seed);
+        let report = orch.step_claims(&seed, &[], 1_760_000_900, false);
+
+        let mut hud = TelemetryHud::default();
+        hud.apply_live_report(&report);
+
+        // Exact 1:1 Brick 6 horizon grids (zero duplicate 100Y or +3M/+6M collision).
+        let short_w: Vec<u32> = hud.short_horizons.iter().map(|h| h.horizon_weeks).collect();
+        assert_eq!(short_w, vec![1, 4, 13, 52]);
+        let deep_y: Vec<u16> = hud.deep_horizons.iter().map(|h| h.horizon_yr).collect();
+        assert_eq!(deep_y, vec![1, 5, 20, 50, 100, 1000]);
+
+        // Law-1 strict floor truncation & nonzero epistemic std visibility.
+        assert_eq!(fmt_law1_pct(CONSTITUTION_LAW1_MAX_CERTAINTY_Q14), "94.9%");
+        assert_eq!(fmt_law1_pct(51), "0.3%");
+        assert_eq!(fmt_q14_std_pct(16), "0.1%");
+        assert_eq!(fmt_q14_std_pct(0), "0.0%");
+
+        // Defensive gate: rejected or zero-trust claims NEVER enter curated_snippets.
+        let rejected = EvaluatedClaim {
+            source_id: String::from("nasa_news_releases"),
+            host: String::from("nasa.gov"),
+            bloc: EpistemicBloc::NorthAtlantic,
+            cleaned_text: String::from("Alpenglow Bathes Himalayas in Gold"),
+            disposition: ClaimDisposition::RejectedNoise(NoiseCategory::LifestylePromo),
+            projection: FieldProjection::one_hot(FieldId::EconomyMonetary),
+            quant: QuantReport::empty(),
+            density: EpistemicDensity {
+                density_q14: 0,
+                propaganda_q14: 0,
+                flagged_propaganda: false,
+            },
+            effective_weight_q14: 0,
+            spinor: GhrrVector::zero(),
+        };
+        hud.push_verified_claim(&rejected, 1_760_000_900, 1, 1, false);
+        assert!(hud.curated_snippets.is_empty());
+
+        // Damper wrapping preserves full title without clipping.
+        let wrapped = wrap_words_to_cols("Strategic Grain Buffer & Food Corridor Rerouting", 34, 2);
+        assert_eq!(wrapped.len(), 2);
+        assert!(wrapped.iter().all(|l| l.chars().count() <= 34));
+        assert!(wrapped.join(" ").ends_with("Rerouting"));
     }
 }
