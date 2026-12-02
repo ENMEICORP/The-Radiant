@@ -25,6 +25,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use the_radiant::inference::detector::GateVerdict;
+use the_radiant::ingest::truth_discovery::OOD_ANALOG_RESONANCE_FLOOR_Q14;
 use the_radiant::math::fixed::Q14_ONE;
 use the_radiant::math::linalg::spectral_radius_8x8_q14;
 use the_radiant::ontology::mechanisms::BASE_HAWKES_EQUILIBRIUM_Q14;
@@ -56,8 +57,8 @@ use the_radiant::vault::state::RadiantVaultState;
 
 const WINDOW_TITLE: &str = "THE RADIANT — Prime Radiant Observatory";
 const LIVE_POLL_INTERVAL_SECS: u64 = 60;
-const STARTUP_POLL_FEEDS: usize = 8;
-const STEADY_POLL_FEEDS: usize = 6;
+const STARTUP_POLL_FEEDS: usize = 16;
+const STEADY_POLL_FEEDS: usize = 8;
 const VAULT_CHECKPOINT_INTERVAL_TICKS: u64 = 12;
 const TARGET_FRAME_MS: u64 = 16;
 
@@ -466,20 +467,36 @@ fn sync_hud_from_tick(
         .active_blocs
         .max(healthy_bloc_mask.count_ones().min(6) as u8);
 
-    // Match active dominant field / latest snippet against historical SU(2)^256 analog memory
-    let query_spinor = hud
-        .curated_snippets
-        .last()
-        .map(|s| encode_salient_spinor(&s.headline))
-        .unwrap_or_else(|| seed.genome.field_centroids[hud.dominant_field.index()]);
-    if let Some(&(idx, sim_q14)) = seed.nearest_analogs(&query_spinor, 1).first() {
-        hud.spinor_similarity_q14 = sim_q14;
-        if let Some(lbl) = seed.analog_label(idx) {
-            if !lbl.is_empty() {
-                hud.spinor_resonance_label = lbl.to_string();
+    // Match verified live snippets against historical SU(2)^256 analog memory under the
+    // empirical R^1024 extreme-value significance gate (`>= 20.0%`, > 6.4 sigma above null).
+    let mut best_match: Option<(usize, i16)> = None;
+    for s in hud.curated_snippets.iter().rev().take(16) {
+        let q = encode_salient_spinor(&s.headline);
+        if let Some(&(idx, sim_q14)) = seed.nearest_analogs(&q, 1).first() {
+            if best_match.is_none_or(|(_, bsim)| sim_q14 > bsim) {
+                best_match = Some((idx, sim_q14));
             }
         }
     }
+    if let Some((idx, sim_q14)) = best_match {
+        hud.spinor_similarity_q14 = sim_q14.max(0);
+        hud.spinor_resonance_label = format_analog_resonance_label(sim_q14, seed.analog_label(idx));
+    } else {
+        hud.spinor_similarity_q14 = 0;
+        hud.spinor_resonance_label = format_analog_resonance_label(0, None);
+    }
+}
+
+fn format_analog_resonance_label(sim_q14: i16, candidate: Option<&str>) -> String {
+    if sim_q14 >= OOD_ANALOG_RESONANCE_FLOOR_Q14 {
+        if let Some(lbl) = candidate {
+            let trimmed = lbl.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    String::from("Baseline Equilibrium (no close analog)")
 }
 
 fn persist_vault_checkpoint(
@@ -1071,5 +1088,26 @@ mod tests {
         s.seal_gen0_anchor();
         let (rb, rf) = verify_seed_invariants(&s).unwrap();
         assert!(rb < 11_796 && rf > Q14_ONE);
+    }
+
+    #[test]
+    fn analog_resonance_gate_suppresses_orthogonal_null_noise() {
+        // 10.0% (1_638 Q14) is below the R^1024 null ceiling (median 11.1%, max 14.2%)
+        assert_eq!(
+            format_analog_resonance_label(1_638, Some("Falkland Islands (1982)")),
+            "Baseline Equilibrium (no close analog)"
+        );
+        assert_eq!(
+            format_analog_resonance_label(OOD_ANALOG_RESONANCE_FLOOR_Q14 - 1, Some("Egypt (1954)")),
+            "Baseline Equilibrium (no close analog)"
+        );
+        // True >= 20.0% resonance surfaces the historical crisis cleanly
+        assert_eq!(
+            format_analog_resonance_label(
+                OOD_ANALOG_RESONANCE_FLOOR_Q14,
+                Some("Global coral bleaching marine heatwave fishery stress (2023)")
+            ),
+            "Global coral bleaching marine heatwave fishery stress (2023)"
+        );
     }
 }

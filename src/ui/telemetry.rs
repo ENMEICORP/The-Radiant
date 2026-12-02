@@ -68,6 +68,7 @@ pub const FIELD_HUMAN_NAMES: [&str; NUM_FIELDS] = [
 
 pub const HELP_NUM_TABS: u8 = 4;
 pub const MAX_CURATED_SNIPPETS: usize = 48;
+pub const MAX_SNIPPETS_PER_AXIS: usize = 6;
 
 // =========================================================================
 // INTERACTION HIT ENUMS & RECTANGLE GEOMETRY
@@ -636,6 +637,8 @@ pub struct TelemetryHud {
     pub te_dominant_dst: FieldId,
     pub te_max_q14: i16,
     pub te_mean_irrev_q14: i16,
+    pub te_window_len: u8,
+    pub te_is_fast_scale: bool,
 
     // Multi-horizon cones (Brick 6 Eq. 26 & Eq. 22)
     pub short_horizons: [ShortHorizonView; 4],
@@ -712,6 +715,8 @@ impl Default for TelemetryHud {
             te_dominant_dst: FieldId::EconomyMonetary,
             te_max_q14: 0,
             te_mean_irrev_q14: 0,
+            te_window_len: 0,
+            te_is_fast_scale: false,
             short_horizons: [
                 ShortHorizonView {
                     label: "+1W",
@@ -869,6 +874,8 @@ impl TelemetryHud {
         self.te_dominant_dst = FieldId::from_u8(report.dynamics.causal_flow.dominant_dst);
         self.te_max_q14 = report.dynamics.causal_flow.max_te_q14;
         self.te_mean_irrev_q14 = report.dynamics.causal_flow.mean_irreversibility_q14;
+        self.te_window_len = report.dynamics.causal_flow.window_len;
+        self.te_is_fast_scale = report.dynamics.causal_flow.is_fast_scale;
 
         self.top_dampers.clear();
         for d in report.dynamics.dampers.iter().take(4) {
@@ -1065,8 +1072,40 @@ impl TelemetryHud {
         if let Some(existing) = self.curated_snippets.iter_mut().find(|c| c.id == id) {
             *existing = card;
         } else {
-            if self.curated_snippets.len() >= MAX_CURATED_SNIPPETS {
-                self.curated_snippets.remove(0);
+            let axis_count = self
+                .curated_snippets
+                .iter()
+                .filter(|c| c.field == primary)
+                .count();
+            if axis_count >= MAX_SNIPPETS_PER_AXIS {
+                if let Some(pos) = self
+                    .curated_snippets
+                    .iter()
+                    .position(|c| c.field == primary)
+                {
+                    self.curated_snippets.remove(pos);
+                }
+            } else if self.curated_snippets.len() >= MAX_CURATED_SNIPPETS {
+                // Evict oldest snippet from the most populated axis so quiet axes are never starved.
+                let mut counts = [0usize; NUM_FIELDS];
+                for c in &self.curated_snippets {
+                    counts[c.field.index()] += 1;
+                }
+                let max_axis = counts
+                    .iter()
+                    .enumerate()
+                    .max_by_key(|&(_, &cnt)| cnt)
+                    .map(|(idx, _)| FieldId::from_u8(idx as u8))
+                    .unwrap_or(primary);
+                if let Some(pos) = self
+                    .curated_snippets
+                    .iter()
+                    .position(|c| c.field == max_axis)
+                {
+                    self.curated_snippets.remove(pos);
+                } else {
+                    self.curated_snippets.remove(0);
+                }
             }
             self.curated_snippets.push(card);
         }
@@ -1816,7 +1855,7 @@ fn render_left_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         geo.fb_h,
         ix,
         panel.y1.saturating_sub(fm + 8),
-        "Click orb to inspect • [P] Pin • [?] Codex",
+        "Click orb to inspect • [P] Pin • [H/F1] Codex",
         fm,
         COL_SLATE_DIM,
         cols_m,
@@ -1954,7 +1993,22 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
     } else {
         "STABLE"
     };
-    let flow_line = if hud.te_max_q14 <= 0 || hud.te_dominant_src == hud.te_dominant_dst {
+    let bte_req = if hud.te_is_fast_scale {
+        crate::dynamics::BTE_FAST_VOTE_MIN_WINDOW
+    } else {
+        crate::dynamics::BTE_MIN_WINDOW
+    };
+    let flow_line = if (hud.te_window_len as usize) < bte_req {
+        let unit = if hud.te_is_fast_scale { "15m" } else { "w" };
+        format!(
+            "Driver: WARM {}/{}{} • det:{} [{}]",
+            hud.te_window_len,
+            bte_req,
+            unit,
+            fmt_q14_fixed2(hud.bif_det_q14),
+            bif_tag
+        )
+    } else if hud.te_max_q14 <= 0 || hud.te_dominant_src == hud.te_dominant_dst {
         format!(
             "Driver: NONE (EQ) • det:{} [{}]",
             fmt_q14_fixed2(hud.bif_det_q14),
@@ -2076,7 +2130,8 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
                 surv_str,
                 dh.c_leo_mean_usd
             );
-            let col = if dh.survival_mean_q14 < 9_830 {
+            let crimson_floor = if dh.horizon_yr >= 500 { 4_096 } else { 9_830 };
+            let col = if dh.survival_mean_q14 < crimson_floor {
                 COL_CRIMSON
             } else if dh.horizon_yr >= 100 {
                 COL_CYAN
@@ -2465,7 +2520,7 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
             (
                 "COLOR SEMANTICS & BOTANICAL ENTROPY FILAMENTS",
                 COL_GOLD,
-                "Champagne-Gold = equilibrium & Kardashev/C_LEO energy trajectory. Glacial-Cyan = Law-0 Pearl do(Damper) stabilizing currents (V_preserve). Coral-Crimson = rising cascade stress or Dragon-King tail breakout. Fine Silvery-White botanical filaments weaving between arms depict live BTE-P2 directional entropy transfers (which domain is physically pushing another).",
+                "Gold/Sapphire/Ruby undulating fronds map equilibrium, capability relief, and escalating cascade stress. Glacial-Cyan currents show passive Law-0 Pearl do(Damper) preservation roots (V_preserve). Fine Silvery-White botanical filaments weaving between arms depict live BTE-P2 directional entropy transfers once the causal window matures.",
             ),
             (
                 "CONTROLS & EDGE-REVEAL HUD",
@@ -2487,17 +2542,17 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
             (
                 "CAUSAL DIRECTIONALITY (BTE-P2) & PEARL do(DAMPER)",
                 COL_GOLD,
-                "Eq. 14/16/19 measure directed information transfer (BTE-P2 with 6-prime circular shifts & Kooloth directional irreversibility) and evaluate subcritical Pearl do(Damper) counterfactuals via a Szegedy walk over 80 canonical variables & 353 causal edges — showing which real-world buffers reduce total cascade energy without ever intervening.",
+                "Eq. 14/16/19 measure directed transfer entropy (BTE-P2 with 6-prime circular shifts & Kooloth irreversibility on both a decoupled 15-min innovation ring N=32..64 and macro 1-week residuals, zero AR1/RMT distortion) plus unconstrained global Pearl do(Damper) counterfactuals over 80 canonical variables & 353 causal edges.",
             ),
             (
-                "MULTI-HORIZON (1W..6M) & DEEP TIME (1Y..1000Y)",
+                "MULTI-HORIZON (+1W..+1Y) & DEEP TIME (1Y..1000Y)",
                 COL_MINT,
-                "Eq. 26 (Mori-Zwanzig Chapman-Kolmogorov) propagates exact Q1.28 transition cones from +1W to +6M. Eq. 22 (5-node Gauss-Chebyshev T0..T4) couples Wright's Law orbital launch cost C_LEO ($/kg) with Sagan-Kardashev energy K(t), survival intervals, off-world redundancy, and passive Law-0 V_preserve.",
+                "Eq. 26 (Mori-Zwanzig Chapman-Kolmogorov) propagates exact Q1.28 transition cones across +1W, +1M, +3M, and +1Y. Eq. 22 (5-node Gauss-Chebyshev T0..T4) couples Wright's Law orbital launch cost C_LEO ($/kg) with Sagan-Kardashev K(t), long-run survival (~0.10%/yr calm baseline), off-world redundancy, and passive Law-0 V_preserve.",
             ),
         ],
         2 => &[
             (
-                "THE FOUR CONSTITUTIONAL LAWS & BFP-1 ECLIPSE GATE (EQ. 27)",
+                "THE THREE CONSTITUTIONAL LAWS & BFP-1 ECLIPSE GATE (EQ. 27)",
                 COL_GOLD,
                 "Law 0: strictly passive observer (zero offensive actions). Law 1: strict <95% certainty cap & starvation abstention. Law 2: BFP-1 stays DORMANT while open multi-bloc feeds hold; it unlocks ONLY on a bilateral 2-of-2 Page Log-CUSUM wake (sentinel collapse + epistemic anomaly, 0/500k false wakes) or 72h sustained air-gap, and strictly quarantines Chrysalis evolution on manual/RF inputs.",
             ),
@@ -2521,7 +2576,7 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
             (
                 "SINGLE-BINARY SOVEREIGNTY (GODZILLA-TAIL & 2D-RS ARMOR)",
                 COL_GOLD,
-                "THE RADIANT compiles to ONE static standalone executable across Windows & Linux (x86_64, aarch64, riscv64) with zero runtime files outside the binary. The attached Godzilla-Tail holds the armored RDT_SD01 seed and append-only Vault protected by 2D Reed-Solomon RS(255,223) + Triple Modular Redundancy (TMR) + BLAKE3 Merkle seals.",
+                "THE RADIANT compiles to ONE static standalone executable across Windows & Linux (x86_64, aarch64, riscv64) with zero runtime files outside the binary. The attached Godzilla-Tail holds the armored RDT_SD01 / AEAD-bound RDT_BND1 seed and append-only Vault protected by 2D Reed-Solomon RS(255,223) + TMR + BLAKE3 Merkle seals.",
             ),
             (
                 "CHRYSALIS SELF-MUTATION & IMMUTABLE GEN-0 ANCHOR (EQ. 12 & 17)",
@@ -2531,7 +2586,7 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
             (
                 "COMMAND-LINE OPERATIONS & BACKGROUND MODE",
                 COL_GOLD,
-                "Launch normally for full-workspace observatory mode (minimizing immediately halts GPU-free rendering while the Sentinel & Inference loop runs silently in background). CLI options: `--minimized` (start in taskbar), `--headless` (zero-GUI daemon / SSH), `--pack-godzilla <seed.rdt> <out.exe>` (embed armored seed), `--bfp-rf-pcm <raw_s16le> <50|60>` (offline mains decode).",
+                "Launch normally for full-workspace observatory mode (minimizing halts rendering while Sentinel & Inference run silently in background). CLI: `--minimized`, `--headless [--ticks N]`, `--pack-godzilla <seed.rdt> --out <exe> [--bind-binary | --plaintext]`, `--bfp-rf-pcm <raw_i16.pcm> [--rate-hz Hz] [--nominal-mhz 50000|60000]`.",
             ),
             (
                 "OPEN SCIENCE & PRIVATE SEED HYGIENE",
@@ -2582,7 +2637,7 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
         geo.fb_h,
         ix,
         lay.footer_y,
-        "Keys [1-4] Switch Tab • [H/ESC] Close Codex",
+        "Keys [1-4] Switch Tab • [H/F1/ESC] Close Codex",
         fm,
         COL_SLATE_DIM,
         44,
@@ -3788,5 +3843,62 @@ mod tests {
         assert_eq!(wrapped.len(), 2);
         assert!(wrapped.iter().all(|l| l.chars().count() <= 34));
         assert!(wrapped.join(" ").ends_with("Rerouting"));
+    }
+
+    #[test]
+    fn push_verified_claim_enforces_fair_per_axis_quota_without_evicting_other_axes() {
+        let mut hud = TelemetryHud::default();
+        let make_claim = |field: FieldId, idx: usize| EvaluatedClaim {
+            source_id: format!("src_{}_{idx}", field.code()),
+            host: "wire.example.org".to_string(),
+            bloc: EpistemicBloc::IndependentWire,
+            cleaned_text: format!("Verified macro event #{idx} on {}", field.code()),
+            disposition: ClaimDisposition::Accepted,
+            projection: crate::ontology::taxonomy::FieldProjection::one_hot(field),
+            quant: crate::ingest::QuantReport::empty(),
+            density: crate::ingest::EpistemicDensity {
+                density_q14: 8_192,
+                propaganda_q14: 0,
+                flagged_propaganda: false,
+            },
+            effective_weight_q14: 10_000,
+            spinor: crate::math::spinor::GhrrVector::zero(),
+        };
+
+        // Push 2 CNF claims first, then flood with 10 GEO claims.
+        for i in 0..2 {
+            hud.push_verified_claim(
+                &make_claim(FieldId::ConflictCorridors, i),
+                1_760_000_000 + i as u64,
+                2,
+                2,
+                false,
+            );
+        }
+        for i in 0..10 {
+            hud.push_verified_claim(
+                &make_claim(FieldId::GeopoliticsStatecraft, i),
+                1_760_000_100 + i as u64,
+                2,
+                2,
+                false,
+            );
+        }
+
+        let cnf_count = hud
+            .curated_snippets
+            .iter()
+            .filter(|c| c.field == FieldId::ConflictCorridors)
+            .count();
+        let geo_count = hud
+            .curated_snippets
+            .iter()
+            .filter(|c| c.field == FieldId::GeopoliticsStatecraft)
+            .count();
+        assert_eq!(cnf_count, 2, "GEO flood must never evict CNF snippets");
+        assert_eq!(
+            geo_count, MAX_SNIPPETS_PER_AXIS,
+            "GEO must cap cleanly at MAX_SNIPPETS_PER_AXIS (6)"
+        );
     }
 }

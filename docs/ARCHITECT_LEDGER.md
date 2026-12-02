@@ -1,8 +1,8 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-12-02 11:23 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@9732c56` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui` | **Working Tree**: `8 dirty`
-- **Footprint**: `42` src files, `1` integration tests, `49689` Rust lines, **`185` `#[test]`** (`181` lib + `4` integration)
+- **Generated**: `2026-12-02 13:38 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@7249265` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated` | **Working Tree**: `10 dirty`
+- **Footprint**: `42` src files, `1` integration tests, `50419` Rust lines, **`192` `#[test]`** (`187` lib + `5` integration)
 - **Audit Status**: **PASS (0 violations)**
 
 ## 1. Module Inventory & Impact Matrix (`used_by`)
@@ -11,20 +11,20 @@
 |---|---|---:|---:|---|---:|---|---|
 | `src/bin/benchmark.rs` | `bin::benchmark` | 776 | 30.3 | `816ddcb0` | 0 | OK | *(leaf / entry)* |
 | `src/bin/forge_seed.rs` | `bin::forge_seed` | 2240 | 79.0 | `c976c883` | 2 | OK | *(leaf / entry)* |
-| `src/dynamics/causal.rs` | `crate::dynamics::causal` | 1266 | 50.9 | `37538441` | 6 | OK | `src/inference/detector.rs`, `src/ui/telemetry.rs` |
+| `src/dynamics/causal.rs` | `crate::dynamics::causal` | 1339 | 52.3 | `bb07cadd` | 7 | OK | `src/inference/detector.rs`, `src/ui/telemetry.rs` |
 | `src/dynamics/hawkes.rs` | `crate::dynamics::hawkes` | 1236 | 50.0 | `a513f619` | 8 | OK | `src/bin/benchmark.rs`, `src/bin/forge_seed.rs`, `src/dynamics/causal.rs`, `src/dynamics/rmt.rs`, `src/inference/mod.rs`, `src/sensor/bfp.rs`, `src/sensor/mod.rs`, `src/vault/state.rs` |
-| `src/dynamics/mod.rs` | `crate::dynamics` | 444 | 17.8 | `5ded75ab` | 3 | OK | `src/bin/benchmark.rs`, `src/bin/forge_seed.rs`, `src/dynamics/causal.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/secular/civilization.rs`, `src/secular/horizons.rs`, `src/secular/mod.rs`, `src/sensor/bfp.rs`, `src/sensor/mod.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
+| `src/dynamics/mod.rs` | `crate::dynamics` | 646 | 25.2 | `30573595` | 4 | OK | `src/bin/benchmark.rs`, `src/bin/forge_seed.rs`, `src/dynamics/causal.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/secular/civilization.rs`, `src/secular/horizons.rs`, `src/secular/mod.rs`, `src/sensor/bfp.rs`, `src/sensor/mod.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/dynamics/rmt.rs` | `crate::dynamics::rmt` | 767 | 29.3 | `2037179a` | 6 | OK | *(leaf / entry)* |
 | `src/inference/calibrator.rs` | `crate::inference::calibrator` | 1183 | 49.0 | `e2cccdd2` | 6 | OK | `src/bin/benchmark.rs`, `src/vault/audit.rs`, `src/vault/state.rs` |
 | `src/inference/detector.rs` | `crate::inference::detector` | 802 | 30.9 | `73e6c0e7` | 6 | OK | `src/inference/calibrator.rs`, `src/main.rs`, `src/ui/telemetry.rs`, `src/vault/state.rs` |
 | `src/inference/mod.rs` | `crate::inference` | 521 | 20.0 | `9ee183cf` | 3 | OK | `src/bin/benchmark.rs`, `src/bin/forge_seed.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/main.rs`, `src/secular/civilization.rs`, `src/secular/horizons.rs`, `src/secular/mod.rs`, `src/sensor/mod.rs`, `src/ui/telemetry.rs`, `src/vault/audit.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/inference/regime.rs` | `crate::inference::regime` | 1065 | 41.5 | `8cda889a` | 7 | OK | `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/secular/civilization.rs`, `src/secular/horizons.rs`, `src/sensor/mod.rs`, `src/ui/telemetry.rs`, `src/vault/audit.rs`, `src/vault/state.rs` |
-| `src/ingest/clean.rs` | `crate::ingest::clean` | 889 | 26.3 | `13cc292b` | 4 | OK | `src/bin/forge_seed.rs` |
-| `src/ingest/mod.rs` | `crate::ingest` | 98 | 3.8 | `08aa5236` | 1 | OK | `src/bin/forge_seed.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/inference/mod.rs`, `src/sensor/bfp.rs`, `src/sensor/mod.rs`, `src/sensor/tentacles.rs`, `src/ui/telemetry.rs` |
+| `src/ingest/clean.rs` | `crate::ingest::clean` | 911 | 27.0 | `f335c1c8` | 4 | OK | `src/bin/forge_seed.rs` |
+| `src/ingest/mod.rs` | `crate::ingest` | 98 | 3.8 | `08aa5236` | 1 | OK | `src/bin/forge_seed.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/inference/mod.rs`, `src/main.rs`, `src/sensor/bfp.rs`, `src/sensor/mod.rs`, `src/sensor/tentacles.rs`, `src/ui/telemetry.rs` |
 | `src/ingest/quant_parser.rs` | `crate::ingest::quant_parser` | 864 | 28.3 | `d100f7f0` | 4 | OK | *(leaf / entry)* |
-| `src/ingest/truth_discovery.rs` | `crate::ingest::truth_discovery` | 1444 | 53.7 | `ae963425` | 5 | OK | `src/sensor/bfp.rs`, `src/sensor/tentacles.rs`, `src/ui/telemetry.rs` |
+| `src/ingest/truth_discovery.rs` | `crate::ingest::truth_discovery` | 1555 | 58.8 | `7b17a9e5` | 6 | OK | `src/main.rs`, `src/sensor/bfp.rs`, `src/sensor/tentacles.rs`, `src/ui/telemetry.rs` |
 | `src/lib.rs` | `crate` | 16 | 0.5 | `dd23bab0` | 0 | OK | *(leaf / entry)* |
-| `src/main.rs` | `bin::main` | 1075 | 41.2 | `0d194b30` | 2 | OK | *(leaf / entry)* |
+| `src/main.rs` | `bin::main` | 1113 | 42.8 | `b17b2a6d` | 3 | OK | *(leaf / entry)* |
 | `src/math/fixed.rs` | `crate::math::fixed` | 866 | 28.9 | `8e1b9e50` | 7 | OK | `src/bin/benchmark.rs`, `src/bin/forge_seed.rs`, `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/main.rs`, `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/secular/civilization.rs`, `src/secular/horizons.rs`, `src/secular/mod.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `src/sensor/bfp.rs`, `src/sensor/mod.rs`, `src/sensor/tentacles.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs`, `src/vault/audit.rs`, `src/vault/chrysalis.rs`, `tests/gate1_dispatch.rs` |
 | `src/math/linalg.rs` | `crate::math::linalg` | 801 | 28.9 | `485a6b37` | 5 | SIMD(5) | `src/bin/forge_seed.rs`, `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/rmt.rs`, `src/ingest/truth_discovery.rs`, `src/main.rs` |
 | `src/math/mod.rs` | `crate::math` | 3 | 0.0 | `c74bf284` | 0 | OK | `src/bin/benchmark.rs`, `src/bin/forge_seed.rs`, `src/dynamics/causal.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/dynamics/rmt.rs`, `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/inference/mod.rs`, `src/inference/regime.rs`, `src/ingest/clean.rs`, `src/ingest/quant_parser.rs`, `src/ingest/truth_discovery.rs`, `src/main.rs`, `src/math/linalg.rs`, `src/ontology/mechanisms.rs`, `src/ontology/taxonomy.rs`, `src/secular/civilization.rs`, `src/secular/horizons.rs`, `src/secular/mod.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/seed/query.rs`, `src/sensor/bfp.rs`, `src/sensor/mod.rs`, `src/sensor/tentacles.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs`, `src/vault/audit.rs`, `src/vault/chrysalis.rs`, `tests/gate1_dispatch.rs` |
@@ -40,22 +40,22 @@
 | `src/seed/query.rs` | `crate::seed::query` | 763 | 28.8 | `af23080b` | 5 | OK | *(leaf / entry)* |
 | `src/sensor/bfp.rs` | `crate::sensor::bfp` | 1809 | 71.0 | `7637efd4` | 4 | OK | `src/main.rs`, `src/sensor/tentacles.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs` |
 | `src/sensor/mod.rs` | `crate::sensor` | 653 | 25.2 | `02d119a2` | 3 | OK | `src/main.rs`, `src/sensor/tentacles.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs` |
-| `src/sensor/tentacles.rs` | `crate::sensor::tentacles` | 2923 | 102.9 | `e50cce85` | 5 | OK | *(leaf / entry)* |
+| `src/sensor/tentacles.rs` | `crate::sensor::tentacles` | 2969 | 104.8 | `ab5610e5` | 6 | OK | *(leaf / entry)* |
 | `src/ui/mod.rs` | `crate::ui` | 6 | 0.2 | `1a194f5f` | 0 | OK | `src/main.rs`, `src/ui/radiant.rs` |
 | `src/ui/platform.rs` | `crate::ui::platform` | 2297 | 81.6 | `abf11354` | 8 | FFI(50) | `src/main.rs` |
-| `src/ui/radiant.rs` | `crate::ui::radiant` | 3291 | 129.3 | `0e2f8e22` | 6 | OK | `src/main.rs` |
-| `src/ui/telemetry.rs` | `crate::ui::telemetry` | 3792 | 124.2 | `125e8ec3` | 7 | OK | `src/main.rs`, `src/ui/radiant.rs` |
+| `src/ui/radiant.rs` | `crate::ui::radiant` | 3293 | 129.5 | `8881a2ec` | 6 | OK | `src/main.rs` |
+| `src/ui/telemetry.rs` | `crate::ui::telemetry` | 3904 | 128.3 | `3a3e200e` | 8 | OK | `src/main.rs`, `src/ui/radiant.rs` |
 | `src/vault/armor.rs` | `crate::vault::armor` | 1044 | 34.6 | `319bc2ff` | 6 | OK | `src/main.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/vault/audit.rs` | `crate::vault::audit` | 1156 | 44.4 | `c3eaf220` | 5 | OK | `src/sensor/mod.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/vault/chrysalis.rs` | `crate::vault::chrysalis` | 1462 | 56.8 | `6b26c9b4` | 6 | OK | `src/main.rs` |
 | `src/vault/crypto.rs` | `crate::vault::crypto` | 1373 | 45.8 | `cab051e0` | 8 | FFI(12) | `src/bin/forge_seed.rs`, `src/main.rs`, `src/vault/chrysalis.rs` |
 | `src/vault/mod.rs` | `crate::vault` | 5 | 0.1 | `2ab65f0a` | 0 | OK | `src/bin/forge_seed.rs`, `src/main.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/sensor/mod.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/vault/state.rs` | `crate::vault::state` | 853 | 31.6 | `2ae55b8d` | 4 | OK | `src/main.rs`, `src/sensor/mod.rs`, `src/vault/chrysalis.rs` |
-| `tests/gate1_dispatch.rs` | `test::gate1_dispatch` | 1136 | 42.1 | `f0868217` | 4 | OK | *(leaf / entry)* |
+| `tests/gate1_dispatch.rs` | `test::gate1_dispatch` | 1260 | 47.0 | `c5e0427d` | 5 | OK | *(leaf / entry)* |
 
 ## 2. Public API Surface by Module (Anti-Guessing Reference)
 
-- **`src/dynamics/causal.rs`**: `struct CausalFlowSnapshot`, `fn compute_transfer_entropy_q14`, `fn compute_causal_flow_8x8`, `fn compute_causal_flow_from_hawkes`, `struct DamperIntervention`, `fn szegedy_coin_params_q14`, `fn szegedy_edge_lag_gain_q14`, `fn project_field_state_to_var_amplitudes`, `fn szegedy_cascade_walk`, `fn evaluate_pearl_do_dampers`, `fn evaluate_pearl_do_dampers_weighted`, `struct BifurcationCertificate`, `fn compute_bifurcation_certificate`, `fn compute_bifurcation_from_hawkes`
+- **`src/dynamics/causal.rs`**: `struct CausalFlowSnapshot`, `fn compute_transfer_entropy_q14`, `fn compute_causal_flow_8x8`, `fn compute_causal_flow_8x8_slices`, `fn compute_causal_flow_from_hawkes`, `struct DamperIntervention`, `fn szegedy_coin_params_q14`, `fn szegedy_edge_lag_gain_q14`, `fn project_field_state_to_var_amplitudes`, `fn szegedy_cascade_walk`, `fn evaluate_pearl_do_dampers`, `fn evaluate_pearl_do_dampers_weighted`, `struct BifurcationCertificate`, `fn compute_bifurcation_certificate`, `fn compute_bifurcation_from_hawkes`
 - **`src/dynamics/hawkes.rs`**: `struct HawkesInput`, `fn zero`, `fn from_shocks`, `fn from_consensus`, `fn has_activity`, `struct CsdMetrics`, `struct HawkesStepOutput`, `struct HawkesStasisState`, `struct HawkesEngine`, `fn new`, `fn with_sample_cadence_secs`, `fn tick`, `fn excitation_q28`, `fn excitation_q14`, `fn stress_q28`, `fn stress_q14`, `fn history_len`, `fn step`, `fn step_at`, `fn export_stasis`, `fn restore_from_stasis`, `fn field_relaxation_rates_q14`, `fn baseline_mu_q14`, `fn evolve_free_state_q28` *(+4 more)*
 - **`src/dynamics/mod.rs`**: `struct DynamicsSnapshot`, `fn active_operator_warnings`, `struct DynamicsStasisState`, `struct DynamicsEngine`, `fn new`, `fn with_sample_cadence_secs`, `fn hawkes`, `fn tick`, `fn pearl_top_k`, `fn set_pearl_top_k`, `fn step`, `fn step_at`, `fn step_consensus`, `fn step_with_var_amplitudes`, `fn export_stasis`, `fn restore_from_stasis`
 - **`src/dynamics/rmt.rs`**: `struct SpectralRmtSnapshot`, `fn compute_rmt_from_hawkes_step`, `fn compute_residual_rmt_spectrum`, `fn solve_structural_residuals_q14`, `fn finite_sample_mp_tw_edges_q14`, `fn icbrt_u128`
@@ -92,9 +92,9 @@
 
 ## 3. Recent Sealed History
 
+- `7249265 feat(brick-8-live): scientific telemetry calibration, quiet-world quorum liveness, zero-console Win32 GUI & ethereal pure-integer Prime Radiant optics`
 - `9732c56 Brick 8G: Sovereign single-binary entry point, RDT_BND1 Godzilla-Tail, live atomic Vault checkpointing & procedural Pentarchy icon`
 - `6286f98 Brick 2: Pure-Rust RFC 8439 ChaCha20-Poly1305 (RDT_ENC1 + RDT_BND1), neutral schema-driven seed forge, OOS ablation & 10k-tick stability`
 - `9a77b75 feat(brick-8d-f): complete pure-integer Win32/Linux X11 platform, SDF+Kanji edge-reveal HUD, 4-tab Codex & 3D Prime Radiant CRT engine (169/169 green)`
 - `3f3cc73 docs(brick-8a-c): add Eq.27/28/29 mathematical proof & verification report and ignore pycache`
 - `69fcaf9 feat(brick-8a-c): complete pure-integer BFP-1/RF/UI (Eq.27/28), 56-feed Lindley EIG Sentinel (Eq.29) & closed-loop orchestrator (150/150 green)`
-- `540b22e feat(brick-7): complete pure-integer Eq.12/17 audit, crash-tolerant RS vault state, Gen0Anchor chrysalis & Godzilla-Tail envelope (138/138 green)`

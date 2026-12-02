@@ -20,13 +20,14 @@ pub mod hawkes;
 pub mod rmt;
 
 pub use causal::{
-    BTE_MAX_WINDOW, BTE_MIN_WINDOW, BifurcationCertificate, CausalFlowSnapshot, DamperIntervention,
-    PEARL_DAMPER_STEP_SCALE_Q14, PEARL_MIN_BASE_ENERGY_Q14, SZEGEDY_AMP_CAP_Q14,
-    SZEGEDY_ETA_OVER_RHO_Q14, SZEGEDY_RETAIN_MIN_Q14, SZEGEDY_RETAIN_SPAN_Q14, SZEGEDY_WALK_STEPS,
-    compute_bifurcation_certificate, compute_bifurcation_from_hawkes, compute_causal_flow_8x8,
-    compute_causal_flow_from_hawkes, compute_transfer_entropy_q14, evaluate_pearl_do_dampers,
-    evaluate_pearl_do_dampers_weighted, project_field_state_to_var_amplitudes,
-    szegedy_cascade_walk, szegedy_coin_params_q14, szegedy_edge_lag_gain_q14,
+    BTE_FAST_VOTE_MIN_WINDOW, BTE_MAX_WINDOW, BTE_MIN_WINDOW, BifurcationCertificate,
+    CausalFlowSnapshot, DamperIntervention, PEARL_DAMPER_STEP_SCALE_Q14, PEARL_MIN_BASE_ENERGY_Q14,
+    SZEGEDY_AMP_CAP_Q14, SZEGEDY_ETA_OVER_RHO_Q14, SZEGEDY_RETAIN_MIN_Q14, SZEGEDY_RETAIN_SPAN_Q14,
+    SZEGEDY_WALK_STEPS, compute_bifurcation_certificate, compute_bifurcation_from_hawkes,
+    compute_causal_flow_8x8, compute_causal_flow_8x8_slices, compute_causal_flow_from_hawkes,
+    compute_transfer_entropy_q14, evaluate_pearl_do_dampers, evaluate_pearl_do_dampers_weighted,
+    project_field_state_to_var_amplitudes, szegedy_cascade_walk, szegedy_coin_params_q14,
+    szegedy_edge_lag_gain_q14,
 };
 pub use hawkes::{
     CSD_WINDOW, CsdMetrics, HawkesEngine, HawkesInput, HawkesStasisState, HawkesStepOutput,
@@ -45,6 +46,10 @@ use crate::seed::RadiantSeed;
 
 /// Default number of counterfactual Pearl `do(Damper)` interventions surfaced per step.
 pub const DEFAULT_PEARL_TOP_K: usize = 5;
+
+/// Decoupled fast-timescale exogenous innovation cadence (`15 min = 900 s`) for live `BTE-P2`.
+/// Keeps macro 1-week `HawkesEngine` history, `AR(1)` CSD, and Residual RMT 100% invariant.
+pub const FAST_TE_CADENCE_SECS: u64 = 900;
 
 /// Unified multi-operator physical diagnostic snapshot emitted by [`DynamicsEngine`].
 ///
@@ -84,7 +89,12 @@ impl DynamicsSnapshot {
         if self.bifurcation.saddle_node_crossed {
             count += 1;
         }
-        if self.causal_flow.window_len >= BTE_MIN_WINDOW as u8
+        let min_bte_win = if self.causal_flow.is_fast_scale {
+            BTE_FAST_VOTE_MIN_WINDOW
+        } else {
+            BTE_MIN_WINDOW
+        };
+        if (self.causal_flow.window_len as usize) >= min_bte_win
             && self.causal_flow.max_irreversibility_q14 >= 3_277
         {
             count += 1;
@@ -112,6 +122,11 @@ pub struct DynamicsStasisState {
 pub struct DynamicsEngine {
     hawkes: HawkesEngine,
     pearl_top_k: usize,
+    fast_te_ring_q14: [[i32; BTE_MAX_WINDOW]; NUM_FIELDS],
+    fast_te_accum_q14: [i32; NUM_FIELDS],
+    fast_te_len: usize,
+    fast_te_pos: usize,
+    fast_te_bucket_idx: Option<u64>,
 }
 
 impl Default for DynamicsEngine {
@@ -126,6 +141,11 @@ impl DynamicsEngine {
         Self {
             hawkes: HawkesEngine::new(),
             pearl_top_k: DEFAULT_PEARL_TOP_K,
+            fast_te_ring_q14: [[0; BTE_MAX_WINDOW]; NUM_FIELDS],
+            fast_te_accum_q14: [0; NUM_FIELDS],
+            fast_te_len: 0,
+            fast_te_pos: 0,
+            fast_te_bucket_idx: None,
         }
     }
 
@@ -135,7 +155,98 @@ impl DynamicsEngine {
         Self {
             hawkes: HawkesEngine::with_sample_cadence_secs(cadence_secs),
             pearl_top_k,
+            fast_te_ring_q14: [[0; BTE_MAX_WINDOW]; NUM_FIELDS],
+            fast_te_accum_q14: [0; NUM_FIELDS],
+            fast_te_len: 0,
+            fast_te_pos: 0,
+            fast_te_bucket_idx: None,
         }
+    }
+
+    fn clear_fast_te_ring(&mut self) {
+        self.fast_te_ring_q14 = [[0; BTE_MAX_WINDOW]; NUM_FIELDS];
+        self.fast_te_accum_q14 = [0; NUM_FIELDS];
+        self.fast_te_len = 0;
+        self.fast_te_pos = 0;
+        self.fast_te_bucket_idx = None;
+    }
+
+    fn push_fast_te_slot(&mut self, values: [i32; NUM_FIELDS]) {
+        for f in 0..NUM_FIELDS {
+            self.fast_te_ring_q14[f][self.fast_te_pos] = values[f];
+        }
+        self.fast_te_pos = (self.fast_te_pos + 1) % BTE_MAX_WINDOW;
+        if self.fast_te_len < BTE_MAX_WINDOW {
+            self.fast_te_len += 1;
+        }
+    }
+
+    fn update_fast_te_ring(&mut self, input: &HawkesInput, now_utc_s: u64) {
+        let bucket = now_utc_s / FAST_TE_CADENCE_SECS;
+        let mut net = [0i32; NUM_FIELDS];
+        for f in 0..NUM_FIELDS {
+            net[f] = input.shock_q14[f].saturating_sub(input.damper_q14[f]);
+        }
+
+        match self.fast_te_bucket_idx {
+            None => {
+                self.fast_te_bucket_idx = Some(bucket);
+                self.fast_te_accum_q14 = net;
+            }
+            Some(prev) if bucket <= prev => {
+                for f in 0..NUM_FIELDS {
+                    self.fast_te_accum_q14[f] = self.fast_te_accum_q14[f].saturating_add(net[f]);
+                }
+            }
+            Some(prev) => {
+                let gap = bucket - prev;
+                if gap > BTE_MAX_WINDOW as u64 {
+                    // Long hiatus (> 16 h): reset stale fast ring to prevent mixed time-base bias.
+                    self.clear_fast_te_ring();
+                } else {
+                    let completed = self.fast_te_accum_q14;
+                    self.push_fast_te_slot(completed);
+                    for _ in 1..gap {
+                        self.push_fast_te_slot([0; NUM_FIELDS]);
+                    }
+                }
+                self.fast_te_bucket_idx = Some(bucket);
+                self.fast_te_accum_q14 = net;
+            }
+        }
+    }
+
+    fn compute_fast_causal_flow(&self) -> CausalFlowSnapshot {
+        let n = self.fast_te_len.min(BTE_MAX_WINDOW);
+        if n < BTE_FAST_VOTE_MIN_WINDOW {
+            return CausalFlowSnapshot {
+                window_len: n as u8,
+                is_fast_scale: true,
+                ..CausalFlowSnapshot::default()
+            };
+        }
+        let mut ordered = [[0i32; BTE_MAX_WINDOW]; NUM_FIELDS];
+        let start = if n == BTE_MAX_WINDOW {
+            self.fast_te_pos
+        } else {
+            0
+        };
+        for f in 0..NUM_FIELDS {
+            for i in 0..n {
+                ordered[f][i] = self.fast_te_ring_q14[f][(start + i) % BTE_MAX_WINDOW];
+            }
+        }
+        let slices: [&[i32]; NUM_FIELDS] = [
+            &ordered[0][..n],
+            &ordered[1][..n],
+            &ordered[2][..n],
+            &ordered[3][..n],
+            &ordered[4][..n],
+            &ordered[5][..n],
+            &ordered[6][..n],
+            &ordered[7][..n],
+        ];
+        compute_causal_flow_8x8_slices(&slices, n, true)
     }
 
     #[inline]
@@ -197,8 +308,18 @@ impl DynamicsEngine {
             Some(ts) => self.hawkes.step_at(seed, input, ts),
             None => self.hawkes.step(seed, input),
         };
+        if let Some(ts) = now_utc_s {
+            self.update_fast_te_ring(input, ts);
+        }
         let rmt = compute_rmt_from_hawkes_step(seed, &hawkes);
-        let causal_flow = compute_causal_flow_from_hawkes(&hawkes);
+        let macro_causal = compute_causal_flow_from_hawkes(&hawkes);
+        let causal_flow = if (macro_causal.window_len as usize) >= BTE_MIN_WINDOW {
+            macro_causal
+        } else if now_utc_s.is_some() {
+            self.compute_fast_causal_flow()
+        } else {
+            macro_causal
+        };
         let bifurcation = compute_bifurcation_from_hawkes(&hawkes);
 
         let dampers = if self.pearl_top_k == 0 {
@@ -245,6 +366,7 @@ impl DynamicsEngine {
         wake_utc_s: u64,
     ) -> i32 {
         self.pearl_top_k = st.pearl_top_k as usize;
+        self.clear_fast_te_ring();
         self.hawkes
             .restore_from_stasis(seed, &st.hawkes, wake_utc_s)
     }
@@ -440,5 +562,85 @@ mod tests {
         assert_eq!(snap_rest.hawkes.stress_q14, snap_cont.hawkes.stress_q14);
         assert_eq!(snap_rest.bifurcation, snap_cont.bifurcation);
         assert_eq!(snap_rest.dampers, snap_cont.dampers);
+    }
+
+    #[test]
+    fn fast_15m_innovation_ring_unleashes_bte_p2_without_perturbing_macro_ar1() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_750_000_000);
+        let mut eng = DynamicsEngine::new();
+        let t0: u64 = 1_750_000_000 - (1_750_000_000 % FAST_TE_CADENCE_SECS);
+
+        let mut rng: u64 = 0xA076_1D64_78BD_642F;
+        let mut next_q14 = || -> i32 {
+            rng = rng
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (((rng >> 35) & 0x0FFF) as i32) + 256
+        };
+
+        let mut prev_eng = 0i32;
+        let mut snap_warm = None;
+        let mut snap_live = None;
+
+        // 49 buckets of 15 min (~12.25 h << 1 week): macro history stays at len=1!
+        for k in 0..=48u64 {
+            let mut sh = [0i32; NUM_FIELDS];
+            for f in 0..NUM_FIELDS {
+                sh[f] = next_q14();
+            }
+            // Inject crisp lag-1 causal cascade ENG (2) -> ECO (1) across 15-min buckets
+            if k > 0 {
+                sh[FieldId::EconomyMonetary.index()] =
+                    ((prev_eng * 3) + (sh[FieldId::EconomyMonetary.index()] >> 2)) >> 2;
+            }
+            prev_eng = sh[FieldId::EnergyMaterials.index()];
+            let ts = t0 + k * FAST_TE_CADENCE_SECS + 60;
+            let snap = eng.step_at(
+                &seed,
+                &HawkesInput::from_shocks(sh, [0; NUM_FIELDS], ts),
+                ts,
+            );
+            if k == 10 {
+                snap_warm = Some(snap);
+            } else if k == 48 {
+                snap_live = Some(snap);
+            }
+        }
+
+        let warm = snap_warm.expect("warmup snapshot");
+        assert!(warm.causal_flow.is_fast_scale);
+        assert_eq!(warm.causal_flow.window_len, 10);
+        assert_eq!(
+            warm.causal_flow.max_te_q14, 0,
+            "fast BTE-P2 must stay silent before BTE_FAST_VOTE_MIN_WINDOW (32)"
+        );
+
+        let live = snap_live.expect("mature fast snapshot");
+        assert_eq!(
+            live.hawkes.history_len, 1,
+            "macro 1-week Hawkes history must remain untouched over 12 hours"
+        );
+        assert_eq!(
+            live.hawkes.ar1_q14, [0; NUM_FIELDS],
+            "fast 15m innovation ring must never corrupt macro AR(1) CSD"
+        );
+        assert!(live.causal_flow.is_fast_scale);
+        assert_eq!(live.causal_flow.window_len, 48);
+        assert_eq!(
+            live.causal_flow.dominant_src as usize,
+            FieldId::EnergyMaterials.index()
+        );
+        assert_eq!(
+            live.causal_flow.dominant_dst as usize,
+            FieldId::EconomyMonetary.index()
+        );
+        let fwd = live.causal_flow.te_matrix_q14[FieldId::EconomyMonetary.index()]
+            [FieldId::EnergyMaterials.index()];
+        let rev = live.causal_flow.te_matrix_q14[FieldId::EnergyMaterials.index()]
+            [FieldId::EconomyMonetary.index()];
+        assert!(
+            fwd >= 2_458 && fwd > rev * 2,
+            "expected clean ENG->ECO fast BTE-P2 contrast: fwd={fwd} rev={rev}"
+        );
     }
 }

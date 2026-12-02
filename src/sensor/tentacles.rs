@@ -2281,6 +2281,7 @@ impl SentinelSwarm {
         let alert_mode =
             self.foraging.byzantine_spectral_alarm || self.foraging.audit_divergence_alert;
         let mut bloc_recent = [0u32; 6];
+        let mut axis_recent = [0u32; NUM_FIELDS];
         let mut chosen = Vec::with_capacity(max_feeds.min(due.len()));
 
         for _ in 0..max_feeds.min(due.len()) {
@@ -2308,7 +2309,7 @@ impl SentinelSwarm {
                         f.spec.tier,
                         SourceTier::TelemetryPhysical | SourceTier::OfficialInstitutional
                     );
-                let score = lindley_eig_q14(
+                let base_score = lindley_eig_q14(
                     u_f,
                     staleness_q14,
                     f.spec.tier.base_weight_q14(),
@@ -2316,6 +2317,9 @@ impl SentinelSwarm {
                     bloc_recent[bloc_i],
                     phys_boost,
                 );
+                // Symmetric 8-axis submodular diminishing returns inside the batch: guarantees
+                // equitable dendrite coverage at calm/boot while preserving >=2x crisis focus.
+                let score = round_div_i64(base_score as i64, 1 + (axis_recent[axis] as i64)) as i32;
                 if score > best_score {
                     best_score = score;
                     best_idx = Some(idx);
@@ -2324,7 +2328,9 @@ impl SentinelSwarm {
 
             if let Some(winner) = best_idx {
                 let bloc_i = (self.feeds[winner].spec.bloc as usize).min(5);
+                let axis_i = self.feeds[winner].spec.primary_field.index();
                 bloc_recent[bloc_i] = bloc_recent[bloc_i].saturating_add(1);
+                axis_recent[axis_i] = axis_recent[axis_i].saturating_add(1);
                 chosen.push(winner);
             } else {
                 break;
@@ -2918,6 +2924,46 @@ year,month,day,decimal,average,ndays,1 year ago,10 years ago,increase since 1800
         assert!(
             awakened,
             "bilateral eclipse from SentinelSwarm must unlock BFP-1"
+        );
+    }
+
+    #[test]
+    fn test_select_due_feeds_guarantees_8_axis_equity_at_startup_and_calm() {
+        let mut swarm = SentinelSwarm::with_default_planetary_feeds();
+        let now = 1_760_000_000u64;
+        for f in &mut swarm.feeds {
+            f.last_poll_epoch = 0;
+            f.next_poll_epoch = 0;
+        }
+
+        let batch8 = swarm.select_due_feeds(now, 8);
+        assert_eq!(batch8.len(), 8);
+        let mut axis8 = [0usize; NUM_FIELDS];
+        for idx in batch8 {
+            axis8[swarm.feeds[idx].spec.primary_field.index()] += 1;
+        }
+        assert_eq!(
+            axis8, [1; NUM_FIELDS],
+            "8-feed calm batch must cover all 8 civilizational axes equitably: {axis8:?}"
+        );
+
+        let batch16 = swarm.select_due_feeds(now, 16);
+        assert_eq!(batch16.len(), 16);
+        let mut axis16 = [0usize; NUM_FIELDS];
+        let mut bloc_mask = 0u8;
+        for idx in batch16 {
+            let spec = &swarm.feeds[idx].spec;
+            axis16[spec.primary_field.index()] += 1;
+            bloc_mask |= 1u8 << ((spec.bloc as u8) & 7);
+        }
+        assert_eq!(
+            axis16, [2; NUM_FIELDS],
+            "16-feed startup batch must cover all 8 civilizational axes with 2 feeds each: {axis16:?}"
+        );
+        assert_eq!(
+            bloc_mask.count_ones(),
+            6,
+            "16-feed startup batch must span all 6 geopolitical blocs"
         );
     }
 }

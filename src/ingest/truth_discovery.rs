@@ -286,11 +286,19 @@ pub struct RawClaim {
     pub text: String,
 }
 
+/// Empirical `SU(2)^256` extreme-value significance floor (`20.0%` = `3_277 / 16_384`),
+/// strictly above the theoretical/empirical random orthogonal null ceiling (`~11.1%` median,
+/// `~14.2%` max over 579 historical analogs in `R^1024`).
+pub const OOD_ANALOG_RESONANCE_FLOOR_Q14: i16 = 3_277;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClaimDisposition {
     Accepted,
     AcceptedSybilCollapsed,
     RejectedNoise(NoiseCategory),
+    /// Out-of-distribution non-civilizational text (DIP-EDL marginal in-domain gate:
+    /// `D_KL(p || U) == 0`, zero quantitative macro metric, and below `SU(2)^256` null ceiling).
+    RejectedOutOfDomain,
     RejectedQuarantinedSource,
     RejectedByzantineOutlier,
 }
@@ -506,6 +514,54 @@ impl TruthLedger {
             let quant = extract_quantities(&cleaned);
             let projection = seed.project_text(&cleaned);
             let spinor = encode_salient_spinor(&cleaned);
+
+            // DIP-EDL marginal evidence gate + SU(2)^256 hyperdimensional OOD check:
+            // Simplex normalization alone destroys marginal evidence count (a single accidental
+            // unigram in a local human-interest story normalizes to 100% on one axis). Require
+            // at least one orthogonal civilizational witness:
+            //   (1) >= 2 distinct canonical mechanisms co-activated, OR
+            //   (2) quantitative macro/physical measurement (`quant_sev > 0` or `C_LEO`), OR
+            //   (3) non-uniform simplex projection with institutional/factual density >= 25%, OR
+            //   (4) `SU(2)^256` historical analog resonance >= 20.0% (`> 6 sigma` over null).
+            let in_domain_simplex = projection != FieldProjection::uniform();
+            let active_mech_count = if in_domain_simplex {
+                seed.activate_nodes(&cleaned).len()
+            } else {
+                0
+            };
+            let has_macro_quant = quant.max_severity_q14 > 0 || quant.c_leo_usd_per_kg.is_some();
+            let has_institutional_simplex = in_domain_simplex && density.density_q14 >= 4_096;
+            let has_spinor_resonance = seed
+                .nearest_analogs(&spinor, 1)
+                .first()
+                .is_some_and(|&(_, sim_q14)| sim_q14 >= OOD_ANALOG_RESONANCE_FLOOR_Q14);
+            let structured_domain_channel = matches!(
+                rc.tier,
+                SourceTier::TelemetryPhysical
+                    | SourceTier::OfficialInstitutional
+                    | SourceTier::BfpStructured
+            );
+            let has_marginal_evidence = (structured_domain_channel && in_domain_simplex)
+                || active_mech_count >= 2
+                || has_macro_quant
+                || has_institutional_simplex
+                || has_spinor_resonance;
+            if !has_marginal_evidence {
+                rejected_noise_count += 1;
+                evaluated.push(EvaluatedClaim {
+                    source_id: rc.source_id.clone(),
+                    host: host_low,
+                    bloc: rc.bloc,
+                    cleaned_text: cleaned,
+                    disposition: ClaimDisposition::RejectedOutOfDomain,
+                    projection: FieldProjection::uniform(),
+                    quant,
+                    density,
+                    effective_weight_q14: 0,
+                    spinor,
+                });
+                continue;
+            }
 
             // Base source trust weight discounted by propaganda flag.
             let mut w = self
@@ -1440,5 +1496,60 @@ mod tests {
                 "Stealth Byzantine {sid} must be quarantined via Ville Q40 martingale"
             );
         }
+    }
+
+    #[test]
+    fn test_dip_edl_ood_gate_rejects_non_civilizational_without_keywords() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let mut pipe = crate::ingest::IngestPipeline::new();
+
+        // Five unseen local/human-interest stories containing ZERO words from clean.rs blocklists.
+        let ood_stories = [
+            "Local botanical garden opens spring tulip exhibition for weekend visitors",
+            "Historic wooden footbridge reopens to pedestrians after carpentry refurbishment",
+            "Neighborhood choir rehearses winter repertoire at community hall",
+            "Municipal library extends evening reading hours and adds digital catalog",
+            "Pottery studio introduces weekend wheel throwing classes for beginners",
+        ];
+        let mut batch = Vec::new();
+        for (i, story) in ood_stories.iter().enumerate() {
+            batch.push(mk_claim(
+                &format!("wire_{i}"),
+                &format!("news{i}.example.org"),
+                SourceTier::WireAgency,
+                EpistemicBloc::IndependentWire,
+                1_760_000_100,
+                story,
+            ));
+        }
+        batch.push(mk_claim(
+            "macro_pboc",
+            "pbc.gov.cn",
+            SourceTier::OfficialInstitutional,
+            EpistemicBloc::AsiaPacific,
+            1_760_000_100,
+            "PBOC holds benchmark interest rate steady as sovereign bond yields rise 4.1%",
+        ));
+
+        let res = pipe.process_batch(&seed, &batch);
+        assert_eq!(res.accepted_count, 1, "only the real macro claim must pass");
+        assert_eq!(
+            res.rejected_noise_count, 5,
+            "all 5 OOD stories must be rejected"
+        );
+        for i in 0..5 {
+            assert_eq!(
+                res.claims[i].disposition,
+                ClaimDisposition::RejectedOutOfDomain,
+                "story {i} should be RejectedOutOfDomain, got {:?}",
+                res.claims[i].disposition
+            );
+            assert_eq!(res.claims[i].effective_weight_q14, 0);
+        }
+        assert_eq!(res.claims[5].disposition, ClaimDisposition::Accepted);
+        assert_eq!(
+            res.claims[5].projection.primary_field(),
+            FieldId::EconomyMonetary
+        );
     }
 }

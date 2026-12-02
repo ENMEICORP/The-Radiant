@@ -59,8 +59,10 @@ pub const ZONE_FUTURE_S_MIN_Q14: i32 = 11_141; // 0.68
 pub const MAX_NODE_RPERP_Q14: i32 = 1_343;
 /// Minimum longitudinal spacing between two snippets on the same axis (`0.032`).
 pub const MIN_SNIPPET_DS_Q14: i32 = 524;
-/// Minimum directed BTE-P2 transfer entropy to render silvery-white botanical filaments.
-pub const TE_UI_NOISE_FLOOR_Q14: i16 = 1_200;
+/// Minimum directed BTE-P2 transfer entropy (`0.150` bits = `2_458 / 16_384`) to render
+/// silvery-white botanical filaments (strictly above the 95th-percentile 56-pair null
+/// extreme-value bound `0.145` bits at `N = 64`, eliminating calm phantom bridges).
+pub const TE_UI_NOISE_FLOOR_Q14: i16 = 2_458;
 
 /// Golden angle in `u32` full-turn phase units (`2^32 * (2 - phi) ≈ 1_640_531_527`).
 const GOLDEN_ANGLE_PHASE: u32 = 1_640_531_527;

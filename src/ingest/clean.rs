@@ -297,6 +297,19 @@ const LIFESTYLE_PROMO_PHRASES: &[&str] = &[
     "night sky guide",
     "photo gallery",
     "travel guide",
+    // Private bereavement, obituaries, human-interest profiles & cultural reviews (non-civilizational)
+    "widow",
+    "widower",
+    "obituary",
+    "funeral service",
+    "memorial service",
+    "family mourns",
+    "laid to rest",
+    "personal essay",
+    "book review",
+    "film review",
+    "movie review",
+    "restaurant review",
 ];
 
 const SELF_ECHO_PHRASES: &[&str] = &[
@@ -833,6 +846,14 @@ mod tests {
                 NoiseCategory::LifestylePromo,
             ),
             (
+                "Widow of local harbor fisherman reflects on fifty quiet years in coastal town",
+                NoiseCategory::LifestylePromo,
+            ),
+            (
+                "Autumn book review and personal essay explore vintage neighborhood architecture",
+                NoiseCategory::LifestylePromo,
+            ),
+            (
                 "Please enable cookies and review our privacy policy to continue",
                 NoiseCategory::SelfEchoBoilerplate,
             ),
@@ -862,6 +883,7 @@ mod tests {
             "WHO warns avian flu outbreak strains hospital ICU capacity",
             "Central banks increase gold reserves by 14% amid sovereign debt and currency volatility",
             "Himalayan glacier melt accelerates flood risk across regional hydropower and grain basins",
+            "War widows and displaced civilians face severe food blockade amid ongoing military conflict",
         ];
         for headline in must_pass {
             assert_eq!(

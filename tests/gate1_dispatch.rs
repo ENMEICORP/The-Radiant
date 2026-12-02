@@ -9,7 +9,7 @@
 
 use the_radiant::math::fixed::Q14_ONE;
 use the_radiant::ontology::taxonomy::{FieldId, FieldProjection, NUM_FIELDS};
-use the_radiant::seed::RadiantSeed;
+use the_radiant::seed::{RadiantSeed, encode_salient_spinor};
 
 const GATE1_CLAUSES: &[(&str, FieldId)] = &[
     // =========================================================================
@@ -936,6 +936,19 @@ const GATE1_CLAUSES: &[(&str, FieldId)] = &[
     ),
 ];
 
+fn load_gate1_seed() -> RadiantSeed {
+    if let Ok(path) = std::env::var("RADIANT_SEED_PATH") {
+        let trimmed = path.trim();
+        if !trimmed.is_empty() {
+            let bytes = std::fs::read(trimmed)
+                .unwrap_or_else(|e| panic!("failed to read RADIANT_SEED_PATH {trimmed:?}: {e}"));
+            return RadiantSeed::from_bytes(&bytes)
+                .unwrap_or_else(|e| panic!("failed to decode RDT seed {trimmed:?}: {e:?}"));
+        }
+    }
+    RadiantSeed::from_canonical_mechanisms(1_732_600_000)
+}
+
 #[test]
 fn gate1_224_clause_8x8_dispatch_matrix() {
     assert_eq!(
@@ -956,7 +969,7 @@ fn gate1_224_clause_8x8_dispatch_matrix() {
         );
     }
 
-    let seed = RadiantSeed::from_canonical_mechanisms(1_732_600_000);
+    let seed = load_gate1_seed();
     let mut confusion = [[0usize; NUM_FIELDS]; NUM_FIELDS];
     let mut per_axis_ok = [0usize; NUM_FIELDS];
     let mut total_ok = 0usize;
@@ -1030,7 +1043,7 @@ fn gate1_224_clause_8x8_dispatch_matrix() {
 
 #[test]
 fn gate1_yemen_sudan_and_zero_geo_bias_invariants() {
-    let seed = RadiantSeed::from_canonical_mechanisms(1_732_600_000);
+    let seed = load_gate1_seed();
 
     let yemen = seed.project_text("Yemen war blocks food and medicine");
     assert_eq!(yemen.primary_field(), FieldId::ConflictCorridors);
@@ -1081,7 +1094,7 @@ fn gate1_yemen_sudan_and_zero_geo_bias_invariants() {
 
 #[test]
 fn gate1_roundtrip_codec_and_uniform_fallback_parity() {
-    let seed = RadiantSeed::from_canonical_mechanisms(1_732_600_000);
+    let seed = load_gate1_seed();
     let wire = seed.to_bytes();
     let decoded = RadiantSeed::from_bytes(&wire).expect("RDT_SD01 decode");
 
@@ -1104,7 +1117,7 @@ fn gate1_roundtrip_codec_and_uniform_fallback_parity() {
 
 #[test]
 fn gate1_zero_contamination_sport_and_celebrity_noise() {
-    let seed = RadiantSeed::from_canonical_mechanisms(1_732_600_000);
+    let seed = load_gate1_seed();
     let noise_headlines = [
         "Celebrity couple announces birth of twin boys ahead of film premiere",
         "Pop singer and actor welcome newborn baby girl after surprise wedding",
@@ -1131,6 +1144,117 @@ fn gate1_zero_contamination_sport_and_celebrity_noise() {
             "NOISE CONTAMINATION on {headline:?} -> {:?} ({:?})",
             proj.primary_field(),
             proj.weights_q14
+        );
+    }
+}
+
+#[test]
+fn gate1_su2_analog_null_similarity_distribution() {
+    let seed = load_gate1_seed();
+    if seed.analogs.is_empty() {
+        println!("SU(2)^256 analog null check: 0 analogs in canonical seed (skipped)");
+        return;
+    }
+
+    let fmt_pct = |q14: i32| -> String {
+        let x10 = (q14.max(0) as i64 * 1_000) / (Q14_ONE as i64);
+        format!("{}.{}%", x10 / 10, x10 % 10)
+    };
+    let summarize = |tag: &str, vals: &mut Vec<i32>| {
+        vals.sort_unstable();
+        let n = vals.len();
+        let p50 = vals[n / 2];
+        let p90 = vals[(n * 90).min((n - 1) * 100) / 100];
+        let p95 = vals[(n * 95).min((n - 1) * 100) / 100];
+        let max_v = vals[n - 1];
+        println!(
+            "  {tag:24} (n={n:3}): p50={p50:5} ({:>5}) | p90={p90:5} ({:>5}) | p95={p95:5} ({:>5}) | max={max_v:5} ({:>5})",
+            fmt_pct(p50),
+            fmt_pct(p90),
+            fmt_pct(p95),
+            fmt_pct(max_v),
+        );
+    };
+
+    println!(
+        "\n=== SU(2)^256 ANALOG SIMILARITY DISTRIBUTION (pool = {} analogs) ===",
+        seed.analogs.len()
+    );
+
+    // 1. Calm equilibrium field centroids (fallback query when no live snippet exists)
+    let mut centroid_sims = Vec::with_capacity(NUM_FIELDS);
+    for f in FieldId::ALL {
+        let q = seed.genome.field_centroids[f.index()];
+        if let Some(&(idx, sim)) = seed.nearest_analogs(&q, 1).first() {
+            assert!(sim as i32 <= Q14_ONE);
+            centroid_sims.push(sim as i32);
+            println!(
+                "    centroid {:>3} -> sim={:5} ({:>5}) | {:?}",
+                f.code(),
+                sim,
+                fmt_pct(sim as i32),
+                seed.analog_label(idx).unwrap_or("")
+            );
+        }
+    }
+    summarize("field_centroids", &mut centroid_sims);
+
+    // 2. Unrelated calm / off-domain headlines (true semantic null)
+    let null_texts = [
+        "Local botanical garden opens spring tulip exhibition for weekend visitors",
+        "Municipal library extends evening reading hours and adds digital catalog",
+        "Regional museum restores nineteenth century ceramic vessels for autumn display",
+        "Amateur astronomers gather on hilltop for annual meteor shower viewing",
+        "City bakery launches seasonal chestnut bread at neighborhood farmers market",
+        "Historic wooden bridge reopens to pedestrians after carpentry refurbishment",
+        "University orchestra performs classical symphony in renovated concert hall",
+        "Coastal aquarium welcomes rescued sea turtles to rehabilitation pool",
+        "Architectural archive digitizes blueprints of early railway stations",
+        "Mountain trail volunteers clear fallen pine branches before hiking season",
+        "Independent cinema hosts retrospective of silent era European films",
+        "Neighborhood choir rehearses winter repertoire at community center",
+        "School robotics club builds line following rover for regional showcase",
+        "Pottery studio introduces weekend wheel throwing classes for beginners",
+        "Public park plants three hundred oak saplings along riverside walkway",
+        "Harbor lighthouse museum opens new maritime navigation exhibit",
+    ];
+    let mut null_sims = Vec::with_capacity(null_texts.len());
+    for txt in null_texts {
+        let q = encode_salient_spinor(txt);
+        if let Some(&(_, sim)) = seed.nearest_analogs(&q, 1).first() {
+            assert!(sim as i32 <= Q14_ONE);
+            null_sims.push(sim as i32);
+        }
+    }
+    summarize("null_unrelated_text", &mut null_sims);
+
+    // 3. All 224 Gate-1 macro clauses (active signal distribution)
+    let mut macro_sims = Vec::with_capacity(GATE1_CLAUSES.len());
+    let mut top_hits: Vec<(i32, FieldId, &str, String)> = Vec::new();
+    for &(clause, exp) in GATE1_CLAUSES {
+        let q = encode_salient_spinor(clause);
+        if let Some(&(idx, sim)) = seed.nearest_analogs(&q, 1).first() {
+            assert!(sim as i32 <= Q14_ONE);
+            macro_sims.push(sim as i32);
+            top_hits.push((
+                sim as i32,
+                exp,
+                clause,
+                seed.analog_label(idx).unwrap_or("").to_string(),
+            ));
+        }
+    }
+    summarize("gate1_macro_clauses", &mut macro_sims);
+    top_hits.sort_by(|a, b| b.0.cmp(&a.0));
+    println!("  Top-5 macro clause analog matches:");
+    for (sim, exp, clause, lbl) in top_hits.iter().take(5) {
+        println!(
+            "    sim={:5} ({:>5}) [{}] {:?} -> {:?}",
+            sim,
+            fmt_pct(*sim),
+            exp.code(),
+            &clause[..clause.len().min(54)],
+            lbl
         );
     }
 }

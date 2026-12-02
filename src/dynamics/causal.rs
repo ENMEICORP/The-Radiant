@@ -42,6 +42,10 @@ pub const BTE_MIN_WINDOW: usize = 8;
 /// Maximum time-series length processed on stack for `BTE-P2` symbolization.
 pub const BTE_MAX_WINDOW: usize = 64;
 
+/// Minimum fast-scale innovation window before BTE-P2 participates in multi-operator gating
+/// (controls extreme-value null tail across all 56 directed pairs).
+pub const BTE_FAST_VOTE_MIN_WINDOW: usize = 32;
+
 /// Default number of discrete steps in the subcritical Szegedy cascade walk.
 pub const SZEGEDY_WALK_STEPS: usize = 6;
 
@@ -191,6 +195,9 @@ pub struct CausalFlowSnapshot {
     pub dominant_src: u8,
     /// Destination axis index (`0..8`) of the peak directed transfer pair.
     pub dominant_dst: u8,
+    /// `true` when computed on the decoupled fast-timescale (15-min) exogenous innovation ring
+    /// rather than the macro 1-week Hawkes residual history.
+    pub is_fast_scale: bool,
 }
 
 /// Median-splits a time series into `{0, 1}` symbols on the stack.
@@ -355,8 +362,35 @@ pub fn compute_causal_flow_8x8(
     history_len: usize,
 ) -> CausalFlowSnapshot {
     let n = history_len.min(CSD_WINDOW);
+    let slices: [&[i32]; NUM_FIELDS] = [
+        &series_q14[0][..n],
+        &series_q14[1][..n],
+        &series_q14[2][..n],
+        &series_q14[3][..n],
+        &series_q14[4][..n],
+        &series_q14[5][..n],
+        &series_q14[6][..n],
+        &series_q14[7][..n],
+    ];
+    compute_causal_flow_8x8_slices(&slices, n, false)
+}
+
+/// Computes pairwise 8-axis Effective Transfer Entropy (`BTE-P2`) and Kooloth (2026)
+/// directional irreversibility over slices up to `BTE_MAX_WINDOW` (`64`) samples.
+pub fn compute_causal_flow_8x8_slices(
+    series_q14: &[&[i32]; NUM_FIELDS],
+    history_len: usize,
+    is_fast_scale: bool,
+) -> CausalFlowSnapshot {
+    let mut n = history_len.min(BTE_MAX_WINDOW);
+    for s in series_q14 {
+        n = n.min(s.len());
+    }
     if n < BTE_MIN_WINDOW {
-        return CausalFlowSnapshot::default();
+        return CausalFlowSnapshot {
+            is_fast_scale,
+            ..CausalFlowSnapshot::default()
+        };
     }
 
     let mut sym = [[0u8; BTE_MAX_WINDOW]; NUM_FIELDS];
@@ -443,6 +477,7 @@ pub fn compute_causal_flow_8x8(
         max_irreversibility_q14: max_irrev,
         dominant_src: dom_src,
         dominant_dst: dom_dst,
+        is_fast_scale,
     }
 }
 
@@ -1261,6 +1296,44 @@ mod tests {
         assert!(
             cert_hopf.hopf_complex_precursor && cert_hopf.newton_sylvester_violations > 0,
             "Newton/Sylvester inequalities must detect Hopf complex pair: {cert_hopf:?}"
+        );
+    }
+
+    #[test]
+    fn bte_p2_64_sample_fast_scale_detects_directed_cascade_and_rejects_null() {
+        let mut s = [[0i32; BTE_MAX_WINDOW]; NUM_FIELDS];
+        let mut state: u64 = 0x517C_C1B7_2722_0A95;
+        let mut next_u = || -> i32 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) & 0x3FFF) as i32
+        };
+        for f in 0..NUM_FIELDS {
+            for t in 0..BTE_MAX_WINDOW {
+                s[f][t] = next_u();
+            }
+        }
+        // Inject exact lag-1 directed coupling: ENG (2) -> ECO (1)
+        for t in 1..BTE_MAX_WINDOW {
+            s[1][t] = ((s[2][t - 1] * 3) + (s[1][t] >> 2)) >> 2;
+        }
+        let slices: [&[i32]; NUM_FIELDS] = [&s[0], &s[1], &s[2], &s[3], &s[4], &s[5], &s[6], &s[7]];
+        let flow = compute_causal_flow_8x8_slices(&slices, BTE_MAX_WINDOW, true);
+        assert_eq!(flow.window_len as usize, BTE_MAX_WINDOW);
+        assert!(flow.is_fast_scale);
+        assert_eq!(flow.dominant_src, 2);
+        assert_eq!(flow.dominant_dst, 1);
+        assert!(
+            flow.te_matrix_q14[1][2] >= 3_277,
+            "expected strong ENG->ECO ETE >= 0.20 bits, got {}",
+            flow.te_matrix_q14[1][2]
+        );
+        assert!(
+            flow.te_matrix_q14[1][2] > flow.te_matrix_q14[2][1] * 3,
+            "expected sharp directional contrast: fwd={} rev={}",
+            flow.te_matrix_q14[1][2],
+            flow.te_matrix_q14[2][1]
         );
     }
 }
