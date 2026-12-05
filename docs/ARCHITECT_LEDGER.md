@@ -1,7 +1,7 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-12-05 10:23 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@4576a0e` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated, brick-9-scientifically-calibrated` | **Working Tree**: `2 dirty`
+- **Generated**: `2026-12-05 11:16 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@ab41248` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated, brick-9-scientifically-calibrated` | **Working Tree**: `3 dirty`
 - **Footprint**: `42` src files, `1` integration tests, `52041` Rust lines, **`206` `#[test]`** (`201` lib + `5` integration)
 - **Audit Status**: **PASS (0 violations)**
 
@@ -21,7 +21,7 @@
 | `src/inference/regime.rs` | `crate::inference::regime` | 1065 | 41.6 | `1988cd5f` | 7 | OK | `src/inference/calibrator.rs`, `src/inference/detector.rs`, `src/secular/civilization.rs`, `src/secular/horizons.rs`, `src/sensor/mod.rs`, `src/ui/telemetry.rs`, `src/vault/audit.rs`, `src/vault/state.rs` |
 | `src/ingest/clean.rs` | `crate::ingest::clean` | 911 | 27.1 | `514e4eb9` | 4 | OK | `src/bin/forge_seed.rs` |
 | `src/ingest/mod.rs` | `crate::ingest` | 98 | 3.8 | `c58025b7` | 1 | OK | `src/bin/forge_seed.rs`, `src/dynamics/hawkes.rs`, `src/dynamics/mod.rs`, `src/inference/mod.rs`, `src/main.rs`, `src/sensor/bfp.rs`, `src/sensor/mod.rs`, `src/sensor/tentacles.rs`, `src/ui/telemetry.rs` |
-| `src/ingest/quant_parser.rs` | `crate::ingest::quant_parser` | 1177 | 40.8 | `a313c505` | 7 | OK | *(leaf / entry)* |
+| `src/ingest/quant_parser.rs` | `crate::ingest::quant_parser` | 1177 | 40.8 | `59dc4a12` | 7 | OK | *(leaf / entry)* |
 | `src/ingest/truth_discovery.rs` | `crate::ingest::truth_discovery` | 2167 | 85.2 | `44f91545` | 12 | OK | `src/main.rs`, `src/sensor/bfp.rs`, `src/sensor/tentacles.rs`, `src/ui/telemetry.rs` |
 | `src/lib.rs` | `crate` | 17 | 0.5 | `a0242baa` | 0 | OK | *(leaf / entry)* |
 | `src/main.rs` | `bin::main` | 1400 | 53.4 | `804db720` | 5 | OK | *(leaf / entry)* |
@@ -44,7 +44,7 @@
 | `src/ui/mod.rs` | `crate::ui` | 7 | 0.2 | `753f2ae5` | 0 | OK | `src/main.rs`, `src/ui/radiant.rs` |
 | `src/ui/platform.rs` | `crate::ui::platform` | 2298 | 81.7 | `93f13228` | 8 | FFI(50) | `src/main.rs` |
 | `src/ui/radiant.rs` | `crate::ui::radiant` | 3302 | 129.9 | `ca70f478` | 6 | OK | `src/main.rs` |
-| `src/ui/telemetry.rs` | `crate::ui::telemetry` | 4062 | 134.8 | `13951da1` | 9 | OK | `src/main.rs`, `src/ui/radiant.rs` |
+| `src/ui/telemetry.rs` | `crate::ui::telemetry` | 4062 | 134.8 | `5dffbd06` | 9 | OK | `src/main.rs`, `src/ui/radiant.rs` |
 | `src/vault/armor.rs` | `crate::vault::armor` | 1044 | 34.6 | `38d5f0e8` | 6 | OK | `src/main.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/vault/audit.rs` | `crate::vault::audit` | 1155 | 44.3 | `3fb45dab` | 5 | OK | `src/sensor/mod.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/vault/chrysalis.rs` | `crate::vault::chrysalis` | 1461 | 56.7 | `e6752b97` | 6 | OK | `src/main.rs` |
@@ -92,9 +92,9 @@
 
 ## 3. Recent Sealed History
 
+- `ab41248 chore(legal): add AGPL-3.0-only LICENSE, NOTICE, CITATION.cff and crate metadata`
+- `5c15aca chore(opsec): neutralize internal handles ahead of public release`
 - `4576a0e docs(headers): unify all 44 Rust module headers to canonical Style A`
 - `0af5c07 feat(wave-2-live-hardened): 56-feed ontology alignment, signed derivative polarity, dedicated-agency recall, FTR1 persistence & zero-stray Win32 Vault`
 - `6cb3fbc feat(brick-9-calibration): decoupled 15m BTE-P2 ring, DIP-EDL OOD gate, 8-axis equity & Codex alignment`
 - `7249265 feat(brick-8-live): scientific telemetry calibration, quiet-world quorum liveness, zero-console Win32 GUI & ethereal pure-integer Prime Radiant optics`
-- `9732c56 Brick 8G: Sovereign single-binary entry point, RDT_BND1 Godzilla-Tail, live atomic Vault checkpointing & procedural Pentarchy icon`
-- `6286f98 Brick 2: Pure-Rust RFC 8439 ChaCha20-Poly1305 (RDT_ENC1 + RDT_BND1), neutral schema-driven seed forge, OOS ablation & 10k-tick stability`

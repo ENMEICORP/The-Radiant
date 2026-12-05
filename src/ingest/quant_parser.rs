@@ -4,7 +4,7 @@
 //!   and `"2.3 million"` are parsed directly into scaled integer milli-units (`value_milli: i64`).
 //! - Zero Earth-map / geographic bias: severity depends strictly on physical magnitude and
 //!   causal polarity (identical events in Sudan, Germany, or Japan yield bit-identical scores).
-//! - Direct Eq. 26 telemetry feed: extracts orbital launch cost `c_leo_usd_per_kg` (`$/kg` to LEO).
+//! - Direct Eq. 22 telemetry feed: extracts orbital launch cost `c_leo_usd_per_kg` (`$/kg` to LEO).
 
 use crate::math::fixed::{Q14_ONE, Q14_ONE_I16, log2_u64_q14};
 use crate::ontology::taxonomy::{FieldId, contains_phrase_boundary, normalize_folded};

@@ -2613,7 +2613,7 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
             (
                 "CASCADE RADIUS ρ(A) & MULTI-OPERATOR GATE",
                 COL_GOLD,
-                "Eq. 4 (Q1.28 inhibitory Hawkes) tracks the cascade spectral radius ρ(A): below 0.85 shocks self-damp; near 1.00 shocks amplify across axes. Because single metrics (AR1/variance) can misfire, rupture alerts require convergence across Hawkes, Residual RMT (BBP), Faddeev-LeVerrier Fold/Hopf certificates, and Student-t4 E-Detectors.",
+                "Eq. 4 (Q1.28 inhibitory Hawkes) tracks cascade radius ρ(A): below 0.85 shocks self-damp; near 1.00 they amplify across axes. Because single metrics (AR1/var) misfire, rupture alerts require convergence across Eq. 4 Hawkes, Eq. 13 Residual RMT (BBP), Eq. 19 Faddeev-LeVerrier Fold/Hopf, and Eq. 2 Student-t4 E-Detectors.",
             ),
             (
                 "LAW 1 HUMILITY: HONEST mean ± σ (< 95% CAP)",
@@ -2623,7 +2623,7 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
             (
                 "LIVE CAUSAL FLOWS (BTE-P2) & PEARL do(DAMPER)",
                 COL_GOLD,
-                "Eq. 14/16/19 measure directed transfer entropy (BTE-P2 with 6-prime circular shifts & Kooloth irreversibility) on a decoupled 15-min ring (64 slots = 16h rolling, warms to 32/32 and persists across restarts via FTR1) plus macro weekly residuals, paired with Pearl do(Damper) levers over 80 variables & 353 edges.",
+                "Eq. 14 measures directed transfer entropy (BTE-P2 with 6-prime circular shifts & Kooloth irreversibility) on a decoupled 15-min ring (64 slots = 16h rolling, warms to 32/32, persists via FTR1) plus macro weekly residuals, paired with Eq. 16 Pearl do(Damper) levers over 80 canonical variables & 353 edges.",
             ),
             (
                 "MULTI-HORIZON (+1W..+1Y) & DEEP TIME (1Y..1000Y)",
