@@ -1,5 +1,6 @@
-//! THE RADIANT // BRICK 8E: PURE-INTEGER ANALYTICAL SDF FONT, EDGE-REVEAL HUD & 4-TAB CODEX
-//! Zero Runtime Floats | Zero External Font Crates | Law-1 Honest Epistemic Telemetry
+//! THE RADIANT (`0.1.0` — Prime Radiant) — UI: Analytical SDF Font, Edge-Reveal HUD & 4-Tab Codex
+//!
+//! Zero Runtime Floats | Zero External Font Crates | Law-1 Honest Epistemic Telemetry.
 //!
 //! - Analytical pure-integer SDF vector font (`isqrt_u64` + cubic smoothstep) covering full ASCII,
 //!   scientific math/Greek glyphs, and proportional 16x16 Kanji glyphs (`延命株式会社`).

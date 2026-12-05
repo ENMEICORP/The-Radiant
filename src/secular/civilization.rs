@@ -1,6 +1,4 @@
-//! Equation 22 (`CPC-KARDASHEV` + `LAW0-PRESERVE`): Pure-Integer 5-Node Gauss-Chebyshev
-//! `T_0..T_4` Planetary Civilization Cones (`K(t) x C_LEO(t)`) & Law-0 Counterfactual
-//! Preservation Calculus (`V_preserve`).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Secular: Eq. 22 Kardashev-Wright Cones & Law-0 Preservation Calculus
 //!
 //! Strictly grounded in verifiable physical and econometric models (zero ad-hoc thresholds,
 //! zero commercial brand names, zero runtime floats):

@@ -1,5 +1,4 @@
-//! Pure-Rust RFC 8439 ChaCha20-Poly1305 AEAD, memory-hard BLAKE3 KDF, `RDT_ENC1`
-//! private-seed cryptographic envelope, volatile zeroization, and OS memory hardening.
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Vault: Pure-Rust ChaCha20-Poly1305 AEAD, KDF & Memory Hardening
 //!
 //! Zero external crates beyond the repository's existing pure-Rust `blake3`.
 //! Zero runtime floats. Constant-time 5-limb radix-2^26 Poly1305 and MAC verification.

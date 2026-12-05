@@ -1,5 +1,4 @@
-//! Brick 5C — Eq. 3 Prior-Anchored Fixed-Share Hedge, Eq. 7 Isotonic `PAV-4` Calibeating
-//! & Law-of-Total-Variance Epistemic Uncertainty
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Inference: Eq. 3 Fixed-Share Hedge, Eq. 7 `PAV-4` & Epistemic Variance
 //!
 //! Pure-integer (`Q1.14` / `Q1.28` / `i128`, zero runtime floats, symmetric rounding everywhere)
 //! ensemble combination and online calibration engine uniting four coherent CTMC-filtered

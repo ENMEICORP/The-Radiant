@@ -1,4 +1,4 @@
-//! THE RADIANT (`0.1.0` — Prime Radiant) — Sovereign Single-Binary Entry Point (Brick 8G).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Runtime: Sovereign Single-Binary Entry Point
 //!
 //! Pure-integer (`0` runtime floats, `0` `unsafe`) planetary & multi-planetary psychohistory
 //! observatory integrating Bricks 0 through 8:

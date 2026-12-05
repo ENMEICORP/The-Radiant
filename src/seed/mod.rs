@@ -1,4 +1,4 @@
-//! `RADIANT_SD1` — Zero-Dead-Field Civilizational Seed Schema, Lexicon Builder & Spinor API
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Seed: `RADIANT_SD1` Civilizational Schema, Lexicon & Spinor API
 //!
 //! - Zero Dead Fields Law: every Layer-1/2/3 field has an active runtime consumer in Bricks 3-8.
 //! - Zero Earth-Map / Zero Geo-Bias: dimensionless `concentration_hhi_q14` replaces maps.

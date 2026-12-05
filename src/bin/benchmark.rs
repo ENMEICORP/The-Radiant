@@ -1,4 +1,4 @@
-//! Brick 5E — Strict Out-of-Sample Pure-Integer Ablation Benchmark (`M0..M6`)
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Benchmark: Strict Out-of-Sample Pure-Integer Ablation (`M0..M6`)
 //!
 //! Executes a deterministic, zero-float, zero-leakage out-of-sample evaluation of Brick 5
 //! (`InferenceEngine`) driven by the real Brick 4 (`DynamicsEngine`) and canonical 80-variable /

@@ -1,5 +1,4 @@
-//! Brick 7A: Equation 12 (`RR-SC-AV-PS` Predictable Brier Betting & Stratified Vitter Coreset)
-//! and Equation 17 (`PERSISTENT-AUTO-AUDIT` Dual-Horizon `+4w/+12w` Calibration Martingale).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Vault: Eq. 12 Stratified Coreset Betting & Eq. 17 Auto-Audit Martingale
 //!
 //! All arithmetic is 100% pure-integer (`Q1.14` / `Q40` / `i128` / `u128`, symmetric
 //! round-to-nearest, zero runtime floats, zero external RNG crates).

@@ -1,4 +1,4 @@
-//! GHRR (`SU(2)^256` `Q1.14` Integer Spinor Algebra) + Minkowski Light-Cone Gating + Resonator.
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Math: GHRR `SU(2)^256` Integer Spinor Algebra & Light-Cone Resonator
 //!
 //! Layout is 64-byte aligned Structure-of-Arrays (`[i16; 1024]` split into 4x256 `w, x, y, z`
 //! channels) so both SIMD vertical quaternion binding and contiguous dot products operate

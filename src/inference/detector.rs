@@ -1,5 +1,4 @@
-//! Brick 5B — Eq. 2 Anytime-Valid Predictable Student-$t_4$ `E-Detector`, EVT Pareto Tail Rarity
-//! & Multi-Operator Convergence Gate
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Inference: Eq. 2 Student-t4 `E-Detector`, EVT Tail & Convergence Gate
 //!
 //! Pure-integer (`Q1.14` / `i128`, zero runtime floats, symmetric rounding everywhere)
 //! changepoint and structural anomaly detector implementing:

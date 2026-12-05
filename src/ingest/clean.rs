@@ -1,4 +1,4 @@
-//! Word-Boundary Clause Sanitizer, Anti-Noise Shield & Epistemic Density Scorer
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Ingest: Clause Sanitizer, Anti-Noise Shield & Epistemic Density
 //!
 //! - Pure UTF-8 word-boundary cleaning (`clean_clause`): strips HTML tags/entities, URLs,
 //!   wire datelines/prefixes (`BREAKING:`, `REUTERS -`, `UPDATE 2-`), and truncates strictly

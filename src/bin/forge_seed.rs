@@ -1,4 +1,4 @@
-//! THE RADIANT — Neutral Open-Source Seed Forge, OOS Ablation & Stability Verifier (Brick 2C).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Forge: Neutral Open-Source Seed Builder & OOS Verifier
 //!
 //! Pure-integer (`0` runtime floats, `0` `unsafe`) offline seed builder compiled ONLY under
 //! `--features forge` (`required-features = ["forge"]`), keeping the sovereign runtime binary

@@ -1,5 +1,4 @@
-//! Brick 6: Secular Psychohistory, Multi-Horizon Forecast Cones (`Eq. 26`) &
-//! Planetary Civilization Calculus (`Eq. 22`).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Secular: Multi-Horizon Cones (Eq. 26) & Civilization Calculus (Eq. 22)
 //!
 //! Orchestrates pure-integer secular projection downstream of Brick 4 (`DynamicsSnapshot`)
 //! and Brick 5 (`InferenceSnapshot`):

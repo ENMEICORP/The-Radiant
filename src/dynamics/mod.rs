@@ -1,4 +1,4 @@
-//! Brick 4 — Pure-Integer Dynamical Physics Engine
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Dynamics: Pure-Integer Multi-Operator Physics Engine
 //!
 //! Unified multi-operator dynamical physics engine operating strictly in pure integer arithmetic
 //! (`Q1.14` / `Q1.28` / `i128`, zero runtime float, symmetric rounding everywhere, `[dst][src]`

@@ -1,4 +1,4 @@
-//! Brick 4A — Continuous-Time Inhibitory Multivariate Hawkes Engine (`Q1.28`) & Detrended CSD
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Dynamics: Continuous-Time Inhibitory Hawkes Engine & CSD
 //!
 //! Pure-integer deterministic dynamical operator (`Q1.28` guard-bit Markov state, `i128`
 //! symmetric rounding, zero floats, zero `unsafe`):

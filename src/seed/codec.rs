@@ -1,4 +1,4 @@
-//! `RADIANT_SD1` Binary Codec & 2D-RS(255,223) Armored Framing
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Seed: `RADIANT_SD1` Binary Codec & 2D-RS(255,223) Framing
 //!
 //! - Framed Little-Endian wire format (`RDT_SD01`, 46-byte header + BLAKE3-256 over prefix + body).
 //! - Strict Zero-Leak Serialization Law: `to_bytes()` rebuilds a sanitized `string_pool` containing

@@ -1,4 +1,4 @@
-//! Brick 8A — Constitutional Axioms, Local-Link Guard & Black Forest Protocol (`BFP-1` / `BFP-RF` / `BFP-UI`)
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Sensor: Constitutional Axioms & Black Forest Protocol (`BFP-1/RF/UI`)
 //!
 //! Pure-integer (`Q1.14` / `i64` / `i128`, zero runtime floats, zero biased bit-shifts) sovereign
 //! fallback architecture implementing Law 0 (passive observer), Law 1 (zero fabricated certainty,

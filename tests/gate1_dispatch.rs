@@ -1,4 +1,4 @@
-//! Gate 1 — 224-Clause 8x8 Civilizational Axis Dispatch Benchmark (`brick-1-ontology-seed`)
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Tests: 224-Clause 8x8 Civilizational Axis Dispatch Gate
 //!
 //! - 28 natural Reuters/AP/AFP/PTI/Xinhua/Al Jazeera-style clauses per axis x 8 axes = 224 clauses.
 //! - Zero Western bias: balanced global institutions (PBOC, RBI, BOJ, ECB, Fed, BIS, IMF;

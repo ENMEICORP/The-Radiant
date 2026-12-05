@@ -1,5 +1,6 @@
-//! THE RADIANT // Unified Pure-Integer Fixed-Point Transcendentals & Operators
-//! Zero floats in production code | Bit-exact across all 5 Pentarchy targets.
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Math: Pure-Integer Fixed-Point Transcendentals & Operators
+//!
+//! Zero runtime floats in production code | Bit-exact across all five Pentarchy targets.
 //!
 //! Numeric Hygiene Standard:
 //! - `Q1.14` (`1.0 == 16_384`): public API probabilities, stresses, log-odds, rates.

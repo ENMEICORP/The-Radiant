@@ -1,4 +1,4 @@
-//! Calibrated Eq. 18 Truth Discovery Shield (`TruthLedger`) — Pure Integer `Q1.14` / `Q40`
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Ingest: Calibrated Eq. 18 Truth Discovery & Anti-Sybil Shield
 //!
 //! - Unifies Brick 0 & Brick 1 primitives directly (zero duplication):
 //!   * `crate::math::linalg::sylvester_inertia_8x8_q14` for PSD certification and spectral

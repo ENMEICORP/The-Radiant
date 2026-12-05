@@ -1,4 +1,4 @@
-//! Equation 26 (`MZ-CK`): Pure-Integer Multi-Horizon Forecast Cones (`1W .. 1000Y+`).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Secular: Eq. 26 Mori-Zwanzig Multi-Horizon Forecast Cones (`1W..1000Y+`)
 //!
 //! Combines exact `Q1.28` Chapman-Kolmogorov continuous-time Markov semigroup propagation
 //! (`fixed::ctmc_exp_4x4_q28` extended to millennial scales via exact binary exponentiation

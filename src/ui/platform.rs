@@ -1,4 +1,5 @@
-//! THE RADIANT // BRICK 8D: ZERO-CRATE OS PLATFORM LAYER (WIN32 GDI + PURE-RUST LINUX X11/ANSI)
+//! THE RADIANT (`0.1.0` — Prime Radiant) — UI: Zero-Crate OS Platform Layer (Win32 GDI & Linux X11/ANSI)
+//!
 //! Strictly Pure-Integer, Zero Audio, Zero Runtime Floats, Pentarchy Static Matrix Compliant:
 //! - Windows (`x86_64/aarch64-pc-windows-msvc`, `+crt-static`, Win11 Pro N safe):
 //!   * Launches maximized to the exact monitor work area (`rcWork`, respecting the taskbar).

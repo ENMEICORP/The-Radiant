@@ -1,4 +1,4 @@
-//! Brick 4C — Effective Transfer Entropy (`BTE-P2`), Pearl `do(Damper)` & Algebraic Bifurcation
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Dynamics: Transfer Entropy (`BTE-P2`), Pearl `do(Damper)` & Bifurcation
 //!
 //! Pure-integer (`Q1.14` / `Q1.28` / `i128`, zero runtime float, symmetric rounding everywhere)
 //! causal and structural diagnostics operating on the 8-axis phase state (`[dst][src]` matrix law)

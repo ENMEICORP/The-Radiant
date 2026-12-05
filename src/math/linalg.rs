@@ -1,5 +1,6 @@
-//! THE RADIANT // Unified Pure-Integer 8x8 Linear Algebra & Spectral Certificates
-//! Zero floats in production code | Bit-exact across all 5 Pentarchy targets.
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Math: Pure-Integer 8x8 Linear Algebra & Spectral Certificates
+//!
+//! Zero runtime floats in production code | Bit-exact across all five Pentarchy targets.
 //!
 //! MATRIX ORIENTATION LAW (NON-NEGOTIABLE):
 //!   Every 8x8 coupling matrix `A` uses standard mathematical orientation `A[dst][src]`:

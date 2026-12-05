@@ -1,4 +1,4 @@
-//! Civilizational Phase-Space Ontology & Deterministic Multilingual Tokenizer
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Ontology: 8-Axis Phase-Space Manifold & Multilingual Tokenizer
 //!
 //! Pure-integer (`Q1.14`), scale-invariant 8-axis civilizational manifold
 //! (`Delta^7 x R_+^8`) spanning terrestrial, orbital, and multi-planetary

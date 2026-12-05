@@ -1,4 +1,4 @@
-//! Brick 7B: Crash-Tolerant Multi-Sector Armored Vault Persistence (`0-LSB` Stasis).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Vault: Crash-Tolerant Multi-Sector Stasis & `FTR1` Persistence
 //!
 //! Encapsulates the complete live runtime state of The Radiant across all dynamical,
 //! epistemic, secular, and evolutionary subsystems into a deterministic, `BLAKE3-256`-sealed

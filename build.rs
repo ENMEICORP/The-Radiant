@@ -1,4 +1,4 @@
-//! Build-time procedural icon generator for THE RADIANT (`0.1.0` — Prime Radiant).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Build: Procedural Astrolabe Icon Generator
 //!
 //! Renders the 8-axis wireframe astrolabe emblem (Champagne Gold `#EACB94`, Glacial Cyan
 //! `#7DD3FC`, Coral Crimson `#EF4444`) with 4x4 SSAA at 16x16, 32x32, and 64x64 using pure

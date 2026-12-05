@@ -1,4 +1,4 @@
-//! Brick 5A — Eq. 1 Generalized Variational Bayes (`GVB-FSIT`) Student-$t_4$ Regime Filter
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Inference: Eq. 1 `GVB-FSIT` Student-t4 Continuous-Time Regime Filter
 //!
 //! Pure-integer (`Q1.14` / `Q1.28` / `i128`, zero runtime floats, symmetric rounding everywhere)
 //! continuous-time planetary regime filter coupling:

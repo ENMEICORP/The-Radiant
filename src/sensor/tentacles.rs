@@ -1,4 +1,4 @@
-//! Brick 8B — Planetary Sentinel Tentacles (56 Multi-Bloc Open Feeds + Lindley EIG Foraging)
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Sensor: 56-Feed Multi-Bloc Sentinel & Lindley EIG Foraging
 //!
 //! Pure-integer (`Q1.14` / `i64` / `u64` / `u128`, zero runtime floats, zero biased shifts)
 //! planetary telemetry ingress powered solely by `ureq 3.5.2` (pure-Rust `rustls` +

@@ -1,5 +1,6 @@
-//! THE RADIANT // BRICK 8F: PURE-INTEGER 3D PRIME RADIANT ENGINE & CRT OPTICS
-//! Zero GPU | Zero Runtime Floats | Zero Wireframes | 100% Deterministic Q1.14 CPU HDR
+//! THE RADIANT (`0.1.0` — Prime Radiant) — UI: Pure-Integer 3D Prime Radiant Engine & CRT Optics
+//!
+//! Zero GPU | Zero Runtime Floats | Zero Wireframes | 100% Deterministic `Q1.14` CPU HDR.
 //!
 //! - Synchronized volumetric 3D spiral-nebula mantle (3,200 bioluminescent motes locked strictly
 //!   to the rotation and wave-breathing of all 8 civilizational dendrites).

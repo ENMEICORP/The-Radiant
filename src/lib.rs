@@ -1,4 +1,5 @@
-//! THE RADIANT // Pure-Integer Deterministic Planetary Phase-Space Engine
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Library: Pure-Integer Planetary Phase-Space Engine
+//!
 //! Pentarchy Static Matrix:
 //!   x86_64-pc-windows-msvc | aarch64-pc-windows-msvc
 //!   x86_64-unknown-linux-musl | aarch64-unknown-linux-musl | riscv64gc-unknown-linux-musl

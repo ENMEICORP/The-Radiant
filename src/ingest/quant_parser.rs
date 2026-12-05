@@ -1,4 +1,4 @@
-//! Zero-Geo-Bias Pure-Integer Quantitative Magnitude Extractor (`Q1.14` / `i64`)
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Ingest: Pure-Integer Signed Quantitative Magnitude Extractor
 //!
 //! - Zero floats (`f32`/`f64`): decimal strings like `"+4.25%"`, `"$118.50/bbl"`, `"+1.8°C"`,
 //!   and `"2.3 million"` are parsed directly into scaled integer milli-units (`value_milli: i64`).

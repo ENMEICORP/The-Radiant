@@ -1,5 +1,4 @@
-//! Brick 7C: Sovereign Self-Evolution (`Chrysalis`), Immutable `Gen0Anchor` Drift-Clip,
-//! Single-Binary `Godzilla-Tail` Envelope (`--pack-godzilla`), and Crash-Safe Atomic Molt.
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Vault: Chrysalis Self-Evolution, `Gen0Anchor` & Godzilla-Tail Envelope
 //!
 //! Architecture invariants:
 //! - **Immutable Genesis (`Gen0Anchor`)**: `generation == 0` sealed seeds cannot be mutated

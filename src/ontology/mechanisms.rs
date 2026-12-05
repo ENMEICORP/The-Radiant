@@ -1,4 +1,4 @@
-//! Layer-2 Civilizational Mechanistic Causal Graph & `[dst][src]` Hawkes Priors
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Ontology: 80-Node Civilizational Mechanistic Graph & Hawkes Priors
 //!
 //! Pure-integer (`Q1.14`), scale-invariant 80-node (`10` per phase axis) and
 //! 353-edge directed civilizational mechanism graph spanning terrestrial,

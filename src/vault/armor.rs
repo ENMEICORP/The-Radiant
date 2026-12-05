@@ -1,4 +1,4 @@
-//! Space-Tech Storage Armor (`2D RS(255,223)` + `BLAKE3-256` + `3x TMR` + `Godzilla x Phoenix` Tail).
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Vault: 2D `RS(255,223)` + `BLAKE3-256` + `3x TMR` Storage Armor
 //!
 //! 100% pure Rust, deterministic, zero C/C++ cross-toolchain dependencies across all 5 Pentarchy
 //! targets (`x86_64`, `aarch64`, `riscv64gc` static `+crt-static`).

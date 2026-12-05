@@ -1,4 +1,4 @@
-//! Brick 5 — Probabilistic Regime Inference, Anytime-Valid E-Detection & Online Calibration
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Inference: Regime Filtering, E-Detection & Online Calibration
 //!
 //! End-to-end pure-integer inference architecture (`Q1.14` / `Q1.28` / `i128`, zero runtime floats):
 //! - `regime` (5A): Eq. 1 `GVB-FSIT` Student-$t_4$ continuous-time CTMC regime filter,

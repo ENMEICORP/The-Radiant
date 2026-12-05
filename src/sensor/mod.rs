@@ -1,4 +1,4 @@
-//! Brick 8C — Sovereign Live Sensor & Closed-Loop Planetary Orchestrator
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Sensor: Closed-Loop Planetary Telemetry Orchestrator
 //!
 //! Unifies:
 //! - Brick 8A (`bfp`): Constitutional Axioms (Laws 0..3), Local-Link Guard, Tier-1 `BFP-1`

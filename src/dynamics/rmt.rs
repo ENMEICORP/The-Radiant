@@ -1,4 +1,4 @@
-//! Brick 4B — Residual-Conditioned Random Matrix Theory (RMT / BBP / CMS)
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Dynamics: Residual-Conditioned Random Matrix Theory (BBP / CMS)
 //!
 //! Pure-integer deterministic spectral phase-transition analyzer (`Q1.14` / `i128`,
 //! zero floats, zero `unsafe`), strictly unified on Brick 0 `math::linalg`:

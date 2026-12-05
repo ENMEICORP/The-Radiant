@@ -1,4 +1,4 @@
-//! `RADIANT_SD1` Query Engine — Precision Lexicon, Causal Root Attribution & Cascade Tracer
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Seed: Precision Lexicon Query, Attribution & Cascade Tracer
 //!
 //! - Pure integer arithmetic (`Q1.14` / `i64` / `i128` + symmetric rounding, zero floats).
 //! - Matrix Orientation Law: `hawkes_base_q14[dst][src]` everywhere.

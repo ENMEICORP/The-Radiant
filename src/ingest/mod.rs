@@ -1,4 +1,4 @@
-//! Brick 3 — Sovereign Ingestion Pipeline & Eq. 18 Truth Discovery Shield
+//! THE RADIANT (`0.1.0` — Prime Radiant) — Ingest: Sovereign Ingestion Pipeline & Truth Discovery Shield
 //!
 //! - `clean`: UTF-8 word-boundary clause sanitizer, ruthless sport/celebrity `NoiseShield`,
 //!   and `Q1.14` epistemic density vs propaganda scoring.
