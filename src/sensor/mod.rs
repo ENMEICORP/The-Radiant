@@ -104,11 +104,19 @@ impl RadiantLiveOrchestrator {
 
     /// Initializes a closed-loop orchestrator with a custom feed catalog (for tests / air-gap).
     pub fn with_feeds(seed: &RadiantSeed, specs: &[SentinelFeedSpec]) -> Self {
+        let mut ingest = IngestPipeline::new();
+        for spec in specs {
+            if spec.is_domain_dedicated() {
+                ingest
+                    .ledger
+                    .set_channel_prior(spec.id.clone(), spec.primary_field);
+            }
+        }
         Self {
             swarm: SentinelSwarm::new(specs),
             gate: BlackForestGate::new(),
             bfp_ui: BfpIngressController::new(),
-            ingest: IngestPipeline::new(),
+            ingest,
             dynamics: DynamicsEngine::new(),
             inference: InferenceEngine::from_seed(seed),
             secular: SecularEngine::new(),
@@ -131,26 +139,25 @@ impl RadiantLiveOrchestrator {
         // Distinguish a genuinely quiet world (live online multi-bloc quorum returning 200/304
         // with zero new unseen headlines in this window) from true sensor starvation (offline
         // link, <2 healthy blocs, or 100% noise/Byzantine rejection).
-        let quiet_liveness_conf_q14 =
-            if claims.is_empty() && self.swarm.link_state == LinkState::Online {
-                let mut healthy_feeds = 0usize;
-                let mut bloc_mask = 0u8;
-                for f in &self.swarm.feeds {
-                    if f.health.is_healthy() {
-                        healthy_feeds += 1;
-                        bloc_mask |= 1u8 << ((f.spec.bloc as u8) & 7);
-                    }
+        let fleet_liveness_conf_q14 = if self.swarm.link_state == LinkState::Online {
+            let mut healthy_feeds = 0usize;
+            let mut bloc_mask = 0u8;
+            for f in &self.swarm.feeds {
+                if f.health.is_healthy() {
+                    healthy_feeds += 1;
+                    bloc_mask |= 1u8 << ((f.spec.bloc as u8) & 7);
                 }
-                let healthy_blocs = bloc_mask.count_ones() as i32;
-                if healthy_feeds >= 3 && healthy_blocs >= 2 {
-                    (healthy_blocs * 2_048).min(12_288) as i16
-                } else {
-                    0i16
-                }
+            }
+            let healthy_blocs = bloc_mask.count_ones() as i32;
+            if healthy_feeds >= 3 && healthy_blocs >= 2 {
+                (healthy_blocs * 2_048).min(12_288) as i16
             } else {
                 0i16
-            };
-        self.step_claims_internal(seed, &claims, now_utc_s, false, quiet_liveness_conf_q14)
+            }
+        } else {
+            0i16
+        };
+        self.step_claims_internal(seed, &claims, now_utc_s, false, fleet_liveness_conf_q14)
     }
 
     /// Advances the closed loop over an explicit batch of [`RawClaim`]s (deterministic & testable
@@ -175,12 +182,17 @@ impl RadiantLiveOrchestrator {
         quiet_liveness_conf_q14: i16,
     ) -> LiveTickReport {
         let consensus = self.ingest.process_batch(seed, claims);
+        let liveness_floor = quiet_liveness_conf_q14.clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14);
         let obs_conf = if claims.is_empty() {
-            quiet_liveness_conf_q14.clamp(0, CONSTITUTION_LAW1_MAX_CERTAINTY_Q14)
+            liveness_floor
         } else if consensus.accepted_count == 0 {
-            0i16
+            if consensus.rejected_byzantine_count > 0 {
+                0i16
+            } else {
+                liveness_floor
+            }
         } else {
-            crate::inference::consensus_confidence_q14(&consensus)
+            crate::inference::consensus_confidence_q14(&consensus).max(liveness_floor)
         };
         let hawkes_in = HawkesInput::from_consensus(&consensus, now_utc_s);
         let dyn_snap =

@@ -17,6 +17,7 @@
 
 use std::env;
 use std::fs;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,11 +26,11 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use the_radiant::inference::detector::GateVerdict;
-use the_radiant::ingest::truth_discovery::OOD_ANALOG_RESONANCE_FLOOR_Q14;
+use the_radiant::ingest::truth_discovery::{ClaimDisposition, OOD_ANALOG_RESONANCE_FLOOR_Q14};
 use the_radiant::math::fixed::Q14_ONE;
 use the_radiant::math::linalg::spectral_radius_8x8_q14;
 use the_radiant::ontology::mechanisms::BASE_HAWKES_EQUILIBRIUM_Q14;
-use the_radiant::ontology::taxonomy::NUM_FIELDS;
+use the_radiant::ontology::taxonomy::{FieldId, FieldProjection, NUM_FIELDS};
 use the_radiant::seed::{RadiantSeed, encode_salient_spinor};
 use the_radiant::sensor::bfp::{BfpDropDownSubmission, BfpRegion, decode_mains_pcm_frame};
 use the_radiant::sensor::{LiveTickReport, RadiantLiveOrchestrator};
@@ -81,6 +82,7 @@ struct CliConfig {
     headless_ticks: u64,
     start_minimized: bool,
     passphrase_env: String,
+    probe_udp_addr: Option<SocketAddr>,
 }
 
 impl Default for CliConfig {
@@ -99,6 +101,7 @@ impl Default for CliConfig {
             headless_ticks: 1,
             start_minimized: false,
             passphrase_env: String::from("RADIANT_SEED_KEY"),
+            probe_udp_addr: None,
         }
     }
 }
@@ -117,7 +120,8 @@ fn print_help() {
            the-radiant --pack-godzilla <seed.rdt> --out <packed_exe> [--bind-binary | --plaintext]\n\
                        Embeds 2D-RS(255,223)+TMR seed into standalone single-binary Godzilla-Tail\n\
                        (--bind-binary default: zero-prompt RDT_BND1 ChaCha20-Poly1305 AEAD)\n\
-           the-radiant --passphrase-env <VAR>        Env var for RDT_ENC1 passphrase seeds"
+           the-radiant --passphrase-env <VAR>        Env var for RDT_ENC1 passphrase seeds\n\
+           the-radiant --probe-udp [localhost:9477]  Opt-in loopback UDP live ingest telemetry probe"
     );
 }
 
@@ -203,11 +207,192 @@ fn parse_cli(args: &[String]) -> Result<CliConfig, String> {
                     .ok_or("--passphrase-env requires env var name")?
                     .clone();
             }
+            "--probe-udp" => {
+                let target = if let Some(next) = args.get(i + 1) {
+                    if !next.starts_with("--") {
+                        i += 1;
+                        parse_loopback_udp_addr(next).ok_or_else(|| {
+                            format!(
+                                "--probe-udp requires a loopback target (loopback-ip:port or localhost:port), got: {next}"
+                            )
+                        })?
+                    } else {
+                        default_probe_addr()
+                    }
+                } else {
+                    default_probe_addr()
+                };
+                cfg.probe_udp_addr = Some(target);
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
         i += 1;
     }
     Ok(cfg)
+}
+
+const DEFAULT_PROBE_PORT: u16 = 9477;
+
+fn default_probe_addr() -> SocketAddr {
+    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, DEFAULT_PROBE_PORT))
+}
+
+fn parse_loopback_udp_addr(addr: &str) -> Option<SocketAddr> {
+    if let Ok(sa) = addr.parse::<SocketAddr>() {
+        return (sa.ip().is_loopback() && sa.port() > 0).then_some(sa);
+    }
+    if let Some(port_str) = addr.strip_prefix("localhost:") {
+        let port = port_str.parse::<u16>().ok()?;
+        if port > 0 {
+            return Some(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)));
+        }
+    }
+    None
+}
+
+fn open_probe_socket(addr: Option<SocketAddr>) -> Option<(UdpSocket, SocketAddr)> {
+    let dst = addr?;
+    if !dst.ip().is_loopback() || dst.port() == 0 {
+        return None;
+    }
+    let bind_addr = match dst {
+        SocketAddr::V4(_) => SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)),
+        SocketAddr::V6(_) => SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 0, 0, 0)),
+    };
+    let sock = UdpSocket::bind(bind_addr).ok()?;
+    let _ = sock.set_nonblocking(true);
+    Some((sock, dst))
+}
+
+fn json_escape_str(s: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(s.len().min(max_chars) + 8);
+    for (idx, ch) in s.chars().enumerate() {
+        if idx >= max_chars {
+            out.push_str("...");
+            break;
+        }
+        match ch {
+            '"' => out.push_str(r#"\""#),
+            '\\' => out.push_str(r#"\\"#),
+            '\n' | '\r' | '\t' => out.push(' '),
+            c if (c as u32) < 0x20 => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn emit_live_probe_tick(
+    probe: Option<&(UdpSocket, SocketAddr)>,
+    seed: &RadiantSeed,
+    orch: &RadiantLiveOrchestrator,
+    rep: &LiveTickReport,
+    vault_mass_bytes: u64,
+) {
+    let Some((sock, dst)) = probe else {
+        return;
+    };
+
+    let mut healthy = 0usize;
+    let mut bloc_mask = 0u8;
+    let mut unhealthy = Vec::new();
+    for f in &orch.swarm.feeds {
+        if f.health.is_healthy() {
+            healthy += 1;
+            bloc_mask |= 1u8 << ((f.spec.bloc as u8) & 7);
+        } else {
+            unhealthy.push(format!("{}:{:?}", f.spec.id, f.health));
+        }
+    }
+
+    let (mut n_acc, mut n_syb, mut n_ood, mut n_noise, mut n_byz, mut n_quar) =
+        (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    for c in &rep.consensus.claims {
+        match c.disposition {
+            ClaimDisposition::Accepted => n_acc += 1,
+            ClaimDisposition::AcceptedSybilCollapsed => n_syb += 1,
+            ClaimDisposition::RejectedOutOfDomain => n_ood += 1,
+            ClaimDisposition::RejectedNoise(_) => n_noise += 1,
+            ClaimDisposition::RejectedByzantineOutlier => n_byz += 1,
+            ClaimDisposition::RejectedQuarantinedSource => n_quar += 1,
+        }
+    }
+
+    let mut bad_json = String::new();
+    for (idx, item) in unhealthy.iter().take(18).enumerate() {
+        if idx > 0 {
+            bad_json.push(',');
+        }
+        bad_json.push('"');
+        bad_json.push_str(&json_escape_str(item, 48));
+        bad_json.push('"');
+    }
+
+    let cf = &rep.dynamics.causal_flow;
+    let tick_msg = format!(
+        r#"{{"kind":"tick","tick":{},"feeds_ok":{},"feeds_tot":{},"blocs":{},"raw":{},"acc":{},"syb":{},"ood":{},"noise":{},"byz":{},"quar":{},"rho":{},"te_win":{},"te_fast":{},"te_max":{},"te_src":"{}","te_dst":"{}","vault_kb":{},"coreset":{},"unhealthy_n":{},"unhealthy":[{}]}}"#,
+        rep.inference.tick,
+        healthy,
+        orch.swarm.feeds.len(),
+        bloc_mask.count_ones(),
+        rep.consensus.claims.len(),
+        n_acc,
+        n_syb,
+        n_ood,
+        n_noise,
+        n_byz,
+        n_quar,
+        rep.dynamics.hawkes.rho_eff_q14,
+        cf.window_len,
+        cf.is_fast_scale,
+        cf.max_te_q14,
+        FieldId::from_u8(cf.dominant_src).code(),
+        FieldId::from_u8(cf.dominant_dst).code(),
+        vault_mass_bytes / 1024,
+        orch.coreset.episodes.len(),
+        unhealthy.len(),
+        bad_json,
+    );
+    let _ = sock.send_to(tick_msg.as_bytes(), *dst);
+
+    for c in &rep.consensus.claims {
+        let disp_str = match c.disposition {
+            ClaimDisposition::Accepted => String::from("ACCEPT"),
+            ClaimDisposition::AcceptedSybilCollapsed => String::from("SYBIL"),
+            ClaimDisposition::RejectedOutOfDomain => String::from("DROP_OOD"),
+            ClaimDisposition::RejectedNoise(cat) => format!("DROP_NOISE({cat:?})"),
+            ClaimDisposition::RejectedByzantineOutlier => String::from("DROP_BYZ"),
+            ClaimDisposition::RejectedQuarantinedSource => String::from("DROP_QUAR"),
+        };
+        let is_unif = c.projection == FieldProjection::uniform();
+        let axis = if is_unif {
+            "UNIF"
+        } else {
+            c.projection.primary_field().code()
+        };
+        let nodes = seed.activate_nodes(&c.cleaned_text).len();
+        let su2 = seed
+            .nearest_analogs(&c.spinor, 1)
+            .first()
+            .map(|&(_, s)| s)
+            .unwrap_or(0);
+        let claim_msg = format!(
+            r#"{{"kind":"claim","tick":{},"disp":"{}","src":"{}","bloc":"{:?}","axis":"{}","w":{},"qsev":{},"shock":{},"dens":{},"nodes":{},"su2":{},"text":"{}"}}"#,
+            rep.inference.tick,
+            json_escape_str(&disp_str, 32),
+            json_escape_str(&c.source_id, 36),
+            c.bloc,
+            axis,
+            c.effective_weight_q14,
+            c.quant.max_severity_q14,
+            c.quant.signed_shock_q14,
+            c.density.density_q14,
+            nodes,
+            su2,
+            json_escape_str(&c.cleaned_text, 200),
+        );
+        let _ = sock.send_to(claim_msg.as_bytes(), *dst);
+    }
 }
 
 fn now_utc_secs() -> u64 {
@@ -594,6 +779,7 @@ fn run_headless(
         );
     }
 
+    let probe_sock = open_probe_socket(cfg.probe_udp_addr);
     let ticks = cfg.headless_ticks.max(1);
     for t in 0..ticks {
         let max_feeds = if t == 0 {
@@ -602,6 +788,7 @@ fn run_headless(
             STEADY_POLL_FEEDS
         };
         let rep = orch.poll_and_step(&brain.seed, max_feeds);
+        emit_live_probe_tick(probe_sock.as_ref(), &brain.seed, &orch, &rep, vault_mass);
         println!(
             "[LIVE tick={}] verdict={} | dominant={} | P_sys={}/16384 ±{} | rho={}/16384 | claims={} | blocs={} | bfp={} | K(100Y)={}/16384 | C_LEO(50Y)=${}/kg",
             rep.inference.tick,
@@ -665,7 +852,9 @@ fn run_observatory_ui(
     let worker_shared = Arc::clone(&shared);
     let worker_shutdown = Arc::clone(&shutdown);
     let worker_exe = current_exe.clone();
+    let worker_probe_addr = cfg.probe_udp_addr;
     let worker = thread::spawn(move || {
+        let worker_probe = open_probe_socket(worker_probe_addr);
         set_current_thread_below_normal_priority();
         let mut orch = RadiantLiveOrchestrator::new(&worker_seed);
         let mut next_seq = initial_next_seq;
@@ -750,6 +939,7 @@ fn run_observatory_ui(
                     STEADY_POLL_FEEDS
                 };
                 let rep = orch.poll_and_step(&worker_seed, batch);
+                emit_live_probe_tick(worker_probe.as_ref(), &worker_seed, &orch, &rep, vault_mass);
                 last_poll = Instant::now();
                 ticks_since_ckpt = ticks_since_ckpt.saturating_add(1);
 
@@ -845,14 +1035,9 @@ fn run_observatory_ui(
                         }
                     }
                     PlatformEvent::Resized { width, height } => {
-                        let w = width.max(1);
-                        let h = height.max(1);
-                        win.width = w;
-                        win.height = h;
-                        geo = UiGeometry::compute(w, h);
-                        if fb.len() != w.saturating_mul(h) {
-                            fb.resize(w.saturating_mul(h), 0);
-                        }
+                        win.width = width.max(1);
+                        win.height = height.max(1);
+                        sync_viewport_buffers(win.width, win.height, &mut geo, &mut fb);
                     }
                     PlatformEvent::Minimized => {}
                     PlatformEvent::MouseMove { x, y } => {
@@ -926,6 +1111,10 @@ fn run_observatory_ui(
                 }
             }
 
+            // Keep UiGeometry and framebuffer strictly synchronized with win.width/win.height
+            // across synchronous OS resize transitions (e.g., [=] button / F11 toggle_maximize).
+            sync_viewport_buffers(win.width, win.height, &mut geo, &mut fb);
+
             let cursor = win.cursor_client_pos();
             let force_top = st.hud.help_visible || st.hud.bfp_overlay.visible;
             st.hud
@@ -960,9 +1149,7 @@ fn run_observatory_ui(
             continue;
         }
 
-        if fb.len() != win.width.saturating_mul(win.height) {
-            fb.resize(win.width.saturating_mul(win.height), 0);
-        }
+        sync_viewport_buffers(win.width, win.height, &mut geo, &mut fb);
 
         radiant.sync_from_state(&seed, report_snap.as_ref(), &hud_snap);
         radiant.update(dt_ms);
@@ -974,8 +1161,8 @@ fn run_observatory_ui(
         if hud_snap.help_visible {
             render_help_codex_modal(&mut fb, &geo, hud_snap.help_tab);
         }
-        radiant.apply_crt_postprocess(&mut fb, win.width, win.height);
-        win.present(&fb, win.width, win.height);
+        radiant.apply_crt_postprocess(&mut fb, geo.fb_w, geo.fb_h);
+        win.present(&fb, geo.fb_w, geo.fb_h);
 
         let spent_ms = last_frame.elapsed().as_millis() as u64;
         if spent_ms < TARGET_FRAME_MS {
@@ -986,6 +1173,41 @@ fn run_observatory_ui(
     shutdown.store(true, Ordering::Relaxed);
     let _ = worker.join();
     Ok(())
+}
+
+fn sync_viewport_buffers(width: usize, height: usize, geo: &mut UiGeometry, fb: &mut Vec<u32>) {
+    let w = width.max(1);
+    let h = height.max(1);
+    if geo.fb_w != w || geo.fb_h != h {
+        *geo = UiGeometry::compute(w, h);
+    }
+    let target_len = w.saturating_mul(h);
+    if fb.len() != target_len {
+        fb.resize(target_len, 0);
+    }
+}
+
+#[cfg(test)]
+mod viewport_sync_tests {
+    use super::*;
+
+    #[test]
+    fn maximize_restore_resyncs_geometry_and_framebuffer_without_oob() {
+        let mut geo = UiGeometry::compute(1920, 1040);
+        let mut fb = vec![0u32; 1920 * 1040];
+
+        // Simulate synchronous SW_RESTORE shrink triggered by [=] / F11.
+        sync_viewport_buffers(1536, 832, &mut geo, &mut fb);
+        assert_eq!((geo.fb_w, geo.fb_h, fb.len()), (1536, 832, 1536 * 832));
+        for tab in 0..4 {
+            render_help_codex_modal(&mut fb, &geo, tab);
+        }
+
+        // Simulate re-maximizing back to workspace resolution.
+        sync_viewport_buffers(1920, 1040, &mut geo, &mut fb);
+        assert_eq!((geo.fb_w, geo.fb_h, fb.len()), (1920, 1040, 1920 * 1040));
+        render_help_codex_modal(&mut fb, &geo, 0);
+    }
 }
 
 fn run_app() -> Result<(), String> {
@@ -1030,17 +1252,59 @@ fn run_app() -> Result<(), String> {
     }
 }
 
+fn sibling_old_sidecar_path(exe: &Path) -> PathBuf {
+    let mut s = exe.as_os_str().to_os_string();
+    s.push(".radiant.old");
+    PathBuf::from(s)
+}
+
+#[cfg(windows)]
+fn spawn_windows_old_reaper(current_exe: &Path) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let old = sibling_old_sidecar_path(current_exe);
+    if !old.exists() {
+        return;
+    }
+    let _ = std::process::Command::new(current_exe)
+        .arg("--reap-sidecar")
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
 fn main() -> ExitCode {
+    // Internal zero-console post-exit reaper for Win32 SEC_IMAGE-locked `.radiant.old`.
+    if env::args().nth(1).as_deref() == Some("--reap-sidecar") {
+        if let Ok(exe) = env::current_exe() {
+            let old = sibling_old_sidecar_path(&exe);
+            for _ in 0..125 {
+                if !old.exists() || std::fs::remove_file(&old).is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
+
     if env::args_os().len() > 1 {
         let _ = attach_parent_console_if_present();
     }
-    match run_app() {
+    let code = match run_app() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("[THE RADIANT ERROR] {e}");
             ExitCode::FAILURE
         }
+    };
+    #[cfg(windows)]
+    if let Ok(exe) = env::current_exe() {
+        spawn_windows_old_reaper(&exe);
     }
+    code
 }
 
 #[cfg(test)]
@@ -1109,5 +1373,28 @@ mod tests {
             ),
             "Global coral bleaching marine heatwave fishery stress (2023)"
         );
+    }
+
+    #[test]
+    fn probe_udp_cli_enforces_loopback_only_law0() {
+        let bare = parse_cli(&["--probe-udp".to_string()]).expect("bare --probe-udp");
+        assert_eq!(bare.probe_udp_addr, Some(default_probe_addr()));
+
+        let custom_target = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 9555));
+        let custom = parse_cli(&["--probe-udp".to_string(), custom_target.to_string()])
+            .expect("explicit loopback --probe-udp");
+        assert_eq!(custom.probe_udp_addr, Some(custom_target));
+
+        let local_name = parse_cli(&["--probe-udp".to_string(), "localhost:9556".to_string()])
+            .expect("localhost --probe-udp");
+        assert_eq!(
+            local_name.probe_udp_addr,
+            Some(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 9556)))
+        );
+
+        let remote_target = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(8, 8, 8, 8), 9477));
+        let remote = parse_cli(&["--probe-udp".to_string(), remote_target.to_string()]);
+        assert!(remote.is_err(), "non-loopback UDP probe must be rejected");
+        assert_eq!(json_escape_str("A \"quote\"\nB", 32), r#"A \"quote\" B"#);
     }
 }

@@ -1452,8 +1452,9 @@ impl PrimeRadiant {
                     field: card.field,
                     polarity: card.polarity,
                     is_damper: card.polarity < 0,
-                    is_dragon_king: card.shock_q14 >= 12_000,
-                    stress_q14: (card.shock_q14 as i32).max(hud.field_stress_q14[f_idx] as i32),
+                    is_dragon_king: card.polarity > 0 && card.shock_q14 >= 12_000,
+                    stress_q14: (card.shock_q14.max(0) as i32)
+                        .max(hud.field_stress_q14[f_idx] as i32),
                     epistemic_std_q14: hud.field_epistemic_std_q14[f_idx],
                     trust_q14: card.trust_q14,
                     corroborators: card.corroborators,
@@ -2448,7 +2449,10 @@ impl PrimeRadiant {
                 let is_hi = is_hov || is_sel;
                 let front = z_eye < self.z_cam_q14 + 4_096;
                 let depth_q8: u32 = if front { 236 } else { 88 };
-                let agitated = p.is_dragon_king || p.polarity > 0 || p.stress_q14 >= 6_554;
+                let mech_stressed = p.kind == ParticleKind::StructuralMechanism
+                    && !p.is_damper
+                    && p.stress_q14 >= 6_554;
+                let agitated = p.is_dragon_king || p.polarity > 0 || mech_stressed;
 
                 let col: [u16; 3] = match p.kind {
                     // Delicate glacial sapphire base damper (no opaque cyan collar around core)
@@ -2475,7 +2479,11 @@ impl PrimeRadiant {
                 // Razor-fine pinpoint stardust stars (radius=2 default, never clunky cotton balls)
                 let radius: i32 = if is_hi || p.is_dragon_king {
                     4
-                } else if p.polarity > 0 || p.stress_q14 >= 8_192 {
+                } else if p.polarity > 0
+                    || (p.kind == ParticleKind::StructuralMechanism
+                        && !p.is_damper
+                        && p.stress_q14 >= 8_192)
+                {
                     3
                 } else {
                     2

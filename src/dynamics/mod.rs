@@ -109,12 +109,25 @@ impl DynamicsSnapshot {
 }
 
 /// Vault-serializable `Eq. 4c` stasis checkpoint for [`DynamicsEngine`].
+/// Persisted 15-minute decoupled `BTE-P2` fast causal ring (`[P1]`) allowing `WARM x/32 15m`
+/// to resume seamlessly across restarts within the `<= 16 h` (`BTE_MAX_WINDOW`) window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FastTeStasisState {
+    pub ring_q14: [[i32; BTE_MAX_WINDOW]; NUM_FIELDS],
+    pub accum_q14: [i32; NUM_FIELDS],
+    pub len: u8,
+    pub pos: u8,
+    pub bucket_idx: Option<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DynamicsStasisState {
     /// Exact `Q1.28` Hawkes continuous-time state and ring-buffer history.
     pub hawkes: HawkesStasisState,
     /// Configured top-K Pearl counterfactual damper cap preserved across stasis.
     pub pearl_top_k: u8,
+    /// Optional 15-minute `BTE-P2` fast causal ring persisted via trailing Vault `FTR1` block.
+    pub fast_te: Option<FastTeStasisState>,
 }
 
 /// End-to-end Brick 4 dynamical physics orchestrator combining `hawkes`, `rmt`, and `causal`.
@@ -351,14 +364,27 @@ impl DynamicsEngine {
 
     /// Exports an exact `Q1.28` stasis checkpoint (`Eq. 4c`).
     pub fn export_stasis(&self, now_utc_s: u64) -> DynamicsStasisState {
+        let fast_te = if self.fast_te_bucket_idx.is_some() || self.fast_te_len > 0 {
+            Some(FastTeStasisState {
+                ring_q14: self.fast_te_ring_q14,
+                accum_q14: self.fast_te_accum_q14,
+                len: self.fast_te_len.min(BTE_MAX_WINDOW) as u8,
+                pos: (self.fast_te_pos % BTE_MAX_WINDOW) as u8,
+                bucket_idx: self.fast_te_bucket_idx,
+            })
+        } else {
+            None
+        };
         DynamicsStasisState {
             hawkes: self.hawkes.export_stasis(now_utc_s),
             pearl_top_k: self.pearl_top_k.min(u8::MAX as usize) as u8,
+            fast_te,
         }
     }
 
     /// Restores from an `Eq. 4c` stasis checkpoint with exact continuous-time semigroup propagation
     /// across `wake_utc_s - saved_utc_s`, returning elapsed stasis duration `dt_stasis_q14`.
+    /// Seamlessly restores the fast 15-minute `BTE-P2` ring if hiatus `< 16 h`, else resets cleanly.
     pub fn restore_from_stasis(
         &mut self,
         seed: &RadiantSeed,
@@ -366,7 +392,21 @@ impl DynamicsEngine {
         wake_utc_s: u64,
     ) -> i32 {
         self.pearl_top_k = st.pearl_top_k as usize;
-        self.clear_fast_te_ring();
+        let hiatus_secs = wake_utc_s.saturating_sub(st.hawkes.saved_utc_s);
+        let max_hiatus_secs = (BTE_MAX_WINDOW as u64) * FAST_TE_CADENCE_SECS;
+        if let Some(ft) = &st.fast_te {
+            if hiatus_secs < max_hiatus_secs {
+                self.fast_te_ring_q14 = ft.ring_q14;
+                self.fast_te_accum_q14 = ft.accum_q14;
+                self.fast_te_len = (ft.len as usize).min(BTE_MAX_WINDOW);
+                self.fast_te_pos = (ft.pos as usize) % BTE_MAX_WINDOW;
+                self.fast_te_bucket_idx = ft.bucket_idx;
+            } else {
+                self.clear_fast_te_ring();
+            }
+        } else {
+            self.clear_fast_te_ring();
+        }
         self.hawkes
             .restore_from_stasis(seed, &st.hawkes, wake_utc_s)
     }

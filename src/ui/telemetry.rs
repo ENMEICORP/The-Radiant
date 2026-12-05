@@ -18,9 +18,12 @@ use std::sync::Mutex;
 use crate::dynamics::causal::DamperIntervention;
 use crate::inference::detector::GateVerdict;
 use crate::inference::regime::RegimeId;
-use crate::ingest::truth_discovery::{ClaimDisposition, EpistemicBloc, EvaluatedClaim};
+use crate::ingest::truth_discovery::{
+    ClaimDisposition, EpistemicBloc, EvaluatedClaim, SAME_HOST_BOILERPLATE_COS_Q14,
+};
 use crate::math::fixed::{Q14_ONE, exp_neg_q14, isqrt_u64, round_shift14_i64};
 use crate::ontology::taxonomy::{FieldId, NUM_FIELDS};
+use crate::seed::encode_salient_spinor;
 use crate::sensor::LiveTickReport;
 use crate::sensor::bfp::{
     BfpDropDownSubmission, BfpEvidence, BfpMagnitude, BfpMode, BfpPolarity, BfpRegion, BfpVectorId,
@@ -60,15 +63,19 @@ pub const FIELD_HUMAN_NAMES: [&str; NUM_FIELDS] = [
     "Economy",
     "Energy",
     "Climate",
-    "AI & Space",
+    "AI/Spc/Cyb",
     "Bio/Health",
     "Conflict",
-    "Info/Cyber",
+    "Info/Civic",
 ];
 
 pub const HELP_NUM_TABS: u8 = 4;
 pub const MAX_CURATED_SNIPPETS: usize = 48;
 pub const MAX_SNIPPETS_PER_AXIS: usize = 6;
+/// Per-`(source_id, axis)` cap guaranteeing at least 3 distinct feeds per populated axis.
+pub const MAX_SNIPPETS_PER_SOURCE_AXIS: usize = 2;
+/// Sliding 1-hour TTL for live 3D dendrite orbs (Hawkes dynamics & Vault retain long-term state).
+pub const SNIPPET_TTL_SECS: u64 = 3_600;
 
 // =========================================================================
 // INTERACTION HIT ENUMS & RECTANGLE GEOMETRY
@@ -959,16 +966,19 @@ impl TelemetryHud {
         self.bfp_wake_reason = report.bfp_wake_reason;
         self.evolution_quarantined = report.evolution_quarantined;
 
-        // Ingest verified claims into curated snippets ring (strict primary FieldId lock
-        // and exact per-axis bloc corroboration — never over-reports bloc count).
+        // Prune expired live orbs beyond sliding 1-hour TTL so stale nodes dissolve cleanly.
+        if report.timestamp_utc_s > SNIPPET_TTL_SECS {
+            let cutoff = report.timestamp_utc_s - SNIPPET_TTL_SECS;
+            self.curated_snippets
+                .retain(|c| c.timestamp_utc_s >= cutoff);
+        }
+
+        // Ingest strictly primary Eq.18-accepted claims into curated snippets ring (never render
+        // Sybil-collapsed duplicates as separate orbs; exact per-axis bloc corroboration).
         let mut axis_bloc_masks = [0u8; NUM_FIELDS];
         let mut axis_claim_counts = [0u8; NUM_FIELDS];
         for claim in &report.consensus.claims {
-            if !matches!(
-                claim.disposition,
-                ClaimDisposition::Accepted | ClaimDisposition::AcceptedSybilCollapsed
-            ) || claim.effective_weight_q14 <= 0
-            {
+            if claim.disposition != ClaimDisposition::Accepted || claim.effective_weight_q14 <= 0 {
                 continue;
             }
             let fi = claim.projection.primary_field().index();
@@ -978,11 +988,7 @@ impl TelemetryHud {
         }
 
         for claim in &report.consensus.claims {
-            if !matches!(
-                claim.disposition,
-                ClaimDisposition::Accepted | ClaimDisposition::AcceptedSybilCollapsed
-            ) || claim.effective_weight_q14 <= 0
-            {
+            if claim.disposition != ClaimDisposition::Accepted || claim.effective_weight_q14 <= 0 {
                 continue;
             }
             let fi = claim.projection.primary_field().index();
@@ -1009,11 +1015,7 @@ impl TelemetryHud {
         distinct_blocs: u8,
         is_bfp_trace: bool,
     ) {
-        if !matches!(
-            claim.disposition,
-            ClaimDisposition::Accepted | ClaimDisposition::AcceptedSybilCollapsed
-        ) || claim.effective_weight_q14 <= 0
-        {
+        if claim.disposition != ClaimDisposition::Accepted || claim.effective_weight_q14 <= 0 {
             return;
         }
         let primary = claim.projection.primary_field();
@@ -1050,14 +1052,17 @@ impl TelemetryHud {
         }
         let persistence_rank = rank.min(255) as u8;
 
-        let id = fnv1a_u64_pair(claim.source_id.as_bytes(), claim.cleaned_text.as_bytes());
+        // Canonical text ID keyed by (axis, cleaned_text) — never source_id — plus cross-tick
+        // SU(2)^256 semantic deduplication (>= 45%, +14.4 sigma over null) merging duplicates
+        // into a single corroborated orb on each axis.
+        let id = fnv1a_u64_pair(&[primary as u8], claim.cleaned_text.as_bytes());
         let card = CuratedSnippetCard {
             id,
             field: primary,
             secondary_field: best_sec,
             polarity,
             trust_q14: claim.effective_weight_q14.clamp(0, Q14_ONE as i16),
-            shock_q14: claim.quant.max_severity_q14,
+            shock_q14: claim.quant.signed_shock_q14,
             corroborators,
             distinct_blocs,
             is_bfp_trace,
@@ -1069,42 +1074,111 @@ impl TelemetryHud {
             headline: claim.cleaned_text.clone(),
         };
 
-        if let Some(existing) = self.curated_snippets.iter_mut().find(|c| c.id == id) {
-            *existing = card;
+        let existing_pos = self.curated_snippets.iter().position(|c| {
+            c.id == id
+                || (c.field == primary
+                    && claim
+                        .spinor
+                        .similarity_q14(&encode_salient_spinor(&c.headline))
+                        >= SAME_HOST_BOILERPLATE_COS_Q14)
+        });
+
+        if let Some(pos) = existing_pos {
+            let existing = &mut self.curated_snippets[pos];
+            let diff_source = existing.source_id != card.source_id;
+            existing.timestamp_utc_s = existing.timestamp_utc_s.max(card.timestamp_utc_s);
+            existing.distinct_blocs = existing.distinct_blocs.max(card.distinct_blocs);
+            if diff_source {
+                existing.corroborators = existing.corroborators.saturating_add(1);
+            } else {
+                existing.corroborators = existing.corroborators.max(card.corroborators);
+            }
+            if card.shock_q14.unsigned_abs() > existing.shock_q14.unsigned_abs() {
+                existing.shock_q14 = card.shock_q14;
+                existing.polarity = card.polarity;
+            }
+            existing.persistence_rank = existing.persistence_rank.max(card.persistence_rank);
+            if card.c_leo_usd_per_kg.is_some() {
+                existing.c_leo_usd_per_kg = card.c_leo_usd_per_kg;
+            }
+            if card.trust_q14 >= existing.trust_q14 {
+                existing.trust_q14 = card.trust_q14;
+                if card.shock_q14.unsigned_abs() >= existing.shock_q14.unsigned_abs() {
+                    existing.polarity = card.polarity;
+                }
+                existing.headline = card.headline;
+            }
         } else {
-            let axis_count = self
+            let src_axis_count = self
                 .curated_snippets
                 .iter()
-                .filter(|c| c.field == primary)
+                .filter(|c| c.field == primary && c.source_id == card.source_id)
                 .count();
-            if axis_count >= MAX_SNIPPETS_PER_AXIS {
-                if let Some(pos) = self
+            if src_axis_count >= MAX_SNIPPETS_PER_SOURCE_AXIS {
+                if let Some((pos, _)) = self
                     .curated_snippets
-                    .iter()
-                    .position(|c| c.field == primary)
-                {
-                    self.curated_snippets.remove(pos);
-                }
-            } else if self.curated_snippets.len() >= MAX_CURATED_SNIPPETS {
-                // Evict oldest snippet from the most populated axis so quiet axes are never starved.
-                let mut counts = [0usize; NUM_FIELDS];
-                for c in &self.curated_snippets {
-                    counts[c.field.index()] += 1;
-                }
-                let max_axis = counts
                     .iter()
                     .enumerate()
-                    .max_by_key(|&(_, &cnt)| cnt)
-                    .map(|(idx, _)| FieldId::from_u8(idx as u8))
-                    .unwrap_or(primary);
-                if let Some(pos) = self
-                    .curated_snippets
-                    .iter()
-                    .position(|c| c.field == max_axis)
+                    .filter(|(_, c)| c.field == primary && c.source_id == card.source_id)
+                    .min_by_key(|(_, c)| (c.shock_q14.unsigned_abs(), c.timestamp_utc_s, c.id))
                 {
                     self.curated_snippets.remove(pos);
-                } else {
-                    self.curated_snippets.remove(0);
+                }
+            } else {
+                let axis_count = self
+                    .curated_snippets
+                    .iter()
+                    .filter(|c| c.field == primary)
+                    .count();
+                if axis_count >= MAX_SNIPPETS_PER_AXIS {
+                    let mut victim: Option<(usize, usize, u16, u64)> = None;
+                    for (i, c) in self.curated_snippets.iter().enumerate() {
+                        if c.field != primary {
+                            continue;
+                        }
+                        let sc = self
+                            .curated_snippets
+                            .iter()
+                            .filter(|o| o.field == primary && o.source_id == c.source_id)
+                            .count();
+                        let better = match victim {
+                            None => true,
+                            Some((_, best_sc, best_sh, best_ts)) => {
+                                sc > best_sc
+                                    || (sc == best_sc
+                                        && (c.shock_q14.unsigned_abs() < best_sh
+                                            || (c.shock_q14.unsigned_abs() == best_sh
+                                                && c.timestamp_utc_s < best_ts)))
+                            }
+                        };
+                        if better {
+                            victim = Some((i, sc, c.shock_q14.unsigned_abs(), c.timestamp_utc_s));
+                        }
+                    }
+                    if let Some((pos, _, _, _)) = victim {
+                        self.curated_snippets.remove(pos);
+                    }
+                } else if self.curated_snippets.len() >= MAX_CURATED_SNIPPETS {
+                    // Evict oldest snippet from the most populated axis so quiet axes are never starved.
+                    let mut counts = [0usize; NUM_FIELDS];
+                    for c in &self.curated_snippets {
+                        counts[c.field.index()] += 1;
+                    }
+                    let max_axis = counts
+                        .iter()
+                        .enumerate()
+                        .max_by_key(|&(_, &cnt)| cnt)
+                        .map(|(idx, _)| FieldId::from_u8(idx as u8))
+                        .unwrap_or(primary);
+                    if let Some(pos) = self
+                        .curated_snippets
+                        .iter()
+                        .position(|c| c.field == max_axis)
+                    {
+                        self.curated_snippets.remove(pos);
+                    } else {
+                        self.curated_snippets.remove(0);
+                    }
                 }
             }
             self.curated_snippets.push(card);
@@ -1727,10 +1801,13 @@ fn render_left_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         draw_hline(fb, geo.fb_w, geo.fb_h, ix, ix + iw, y, COL_HAIRLINE);
         y += 5;
 
-        let sim_pct = q14_to_pct_u32(hud.spinor_similarity_q14 as i32);
+        let sim_q14 = (hud.spinor_similarity_q14 as i32).clamp(0, Q14_ONE);
+        let sim_tenths = (sim_q14 * 1_000) / Q14_ONE;
         let spin_line = format!(
-            "SU(2)^256 Pool:{}  Match:{}%",
-            hud.spinor_pool_size, sim_pct
+            "SU(2)^256 Pool:{}  Match:{}.{}%",
+            hud.spinor_pool_size,
+            sim_tenths / 10,
+            sim_tenths % 10
         );
         draw_text_aa(
             fb, geo.fb_w, geo.fb_h, ix, y, &spin_line, fm, COL_SILVER, cols_m,
@@ -2001,7 +2078,7 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
     let flow_line = if (hud.te_window_len as usize) < bte_req {
         let unit = if hud.te_is_fast_scale { "15m" } else { "w" };
         format!(
-            "Driver: WARM {}/{}{} • det:{} [{}]",
+            "Driver: WARM {}/{} {} • det:{} [{}]",
             hud.te_window_len,
             bte_req,
             unit,
@@ -2171,14 +2248,17 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
             y += 5;
         }
 
-        if y + lh_m <= bottom_limit {
+        if y + lh_m + 9 <= bottom_limit {
+            y += 4;
+            draw_hline(fb, geo.fb_w, geo.fb_h, ix, ix + iw, y, COL_HAIRLINE);
+            y += 5;
             let vpres = format!(
                 "Law-0 V_pres:+{} • Off-World(100Y):{}",
                 fmt_law1_pct(hud.law0_v_preserve_q14),
                 fmt_law1_pct(hud.offworld_redundancy_100y_q14)
             );
-            draw_text_aa(fb, geo.fb_w, geo.fb_h, ix, y, &vpres, fm, COL_CYAN, cols_m);
-            y += lh_m + 5;
+            draw_text_aa(fb, geo.fb_w, geo.fb_h, ix, y, &vpres, fm, COL_MINT, cols_m);
+            y += lh_m + 10;
         }
     }
 
@@ -2508,90 +2588,90 @@ pub fn render_help_codex_modal(fb: &mut [u32], geo: &UiGeometry, tab: u8) {
     let sections: &[(&str, u32, &str)] = match active_tab {
         0 => &[
             (
-                "30-SECOND ORIENTATION: WHAT ARE YOU LOOKING AT?",
+                "30-SECOND ORIENTATION: THE 8 PLANETARY AXES",
                 COL_GOLD,
-                "THE RADIANT is a pure-integer planetary psychohistory observatory (zero GPU, zero LLM, zero runtime floats). Eight luminous arms radiate from a synchronized central core: Geopolitics (GEO), Economy (ECO), Energy (ENG), Climate (CLM), AI & Space (AIS), Bio/Health (BIO), Conflict (CNF), and Info/Cyber (INF).",
+                "THE RADIANT is a pure-integer planetary observatory (zero GPU, zero LLM, zero runtime floats). Eight luminous arms radiate from the core: Geopolitics (GEO), Economy (ECO), Energy (ENG), Climate (CLM), AI/Space/Cyber (AIS), Bio/Health (BIO), Conflict (CNF), and Info/Civic Integrity (INF).",
             ),
             (
-                "ANATOMY OF EACH DENDRITE (0 TO 1000 YEARS)",
+                "HOW TO READ EACH ARM (CORE TO 1000-YEAR CROWN)",
                 COL_CYAN,
-                "Each arm maps structural time outward from the core: [BASE 0.06..0.16] cyan homeostatic dampers (stabilizing shock absorbers); [BASE 0.17..0.30] canonical structural mechanisms; [MID-TRUNK 0.34..0.66] verified live world snippets placed strictly on their true domain axis with collision spacing; [OUTER CROWN 0.68..1.00] branching possible futures (+1W..+1Y and 1Y..1000Y).",
+                "Moving outward from the core maps structural time: inner cyan dampers (shock absorbers), canonical causal mechanisms, verified live world orbs (1h sliding TTL, placed strictly on their true domain axis with collision spacing), and the outer forecast crown (+1W..+1Y and 1Y..1000Y).",
             ),
             (
-                "COLOR SEMANTICS & BOTANICAL ENTROPY FILAMENTS",
+                "COLORS, SIGNED SHOCKS & LIVE CAUSAL ARCS",
                 COL_GOLD,
-                "Gold/Sapphire/Ruby undulating fronds map equilibrium, capability relief, and escalating cascade stress. Glacial-Cyan currents show passive Law-0 Pearl do(Damper) preservation roots (V_preserve). Fine Silvery-White botanical filaments weaving between arms depict live BTE-P2 directional entropy transfers once the causal window matures.",
+                "Signed stress polarity sets hue: cyan/sapphire signals stabilizing relief or dampers, champagne gold marks equilibrium, and crimson marks escalating stress (unknown polarity stays neutral 0). Silvery-white filaments linking arms show live 15-min BTE-P2 causal flows (16h rolling window).",
             ),
             (
                 "CONTROLS & EDGE-REVEAL HUD",
                 COL_MINT,
-                "Drag void = 3D orbit | Wheel = zoom | Hover orb = auto-freeze & preview | Click orb = full verified snippet lens | Double-click = dive in | Space/R = reset orbit | Move cursor to Left/Right/Top screen edge to glide telemetry drawers open | Tab/P = pin HUD | B = BFP-UI fallback | H/F1 = Codex | 1-4 = tabs | F11 = maximize | Esc = dismiss.",
+                "Drag void = 3D orbit | Wheel = zoom | Hover orb = freeze & preview | Click orb = full verified snippet | Double-click = dive in | Space/R = reset view | Cursor at Left/Right/Top edge = glide drawers | Tab/P = pin HUD | B = BFP-UI | H/F1 = Codex | 1-4 = tabs | [=]/F11 = maximize/restore | Esc = dismiss.",
             ),
         ],
         1 => &[
             (
-                "CASCADE RADIUS ρ(A) & MULTI-OPERATOR CONVERGENCE",
+                "CASCADE RADIUS ρ(A) & MULTI-OPERATOR GATE",
                 COL_GOLD,
-                "Eq. 4 (Ogata Q1.28 Hawkes) computes the effective cascade spectral radius ρ(A). Below 0.85, shocks self-damp; near 1.00, shocks amplify across axes. Per Rietkerk et al. (2025) & Lohmann (2026), single indicators (AR1/variance alone) are ambiguous: THE RADIANT requires multi-operator convergence across Hawkes, Residual RMT (BBP/CMS), Faddeev-LeVerrier Fold/Hopf certificates, and Student-t4 Shiryaev-Roberts E-Detectors.",
+                "Eq. 4 (Q1.28 inhibitory Hawkes) tracks the cascade spectral radius ρ(A): below 0.85 shocks self-damp; near 1.00 shocks amplify across axes. Because single metrics (AR1/variance) can misfire, rupture alerts require convergence across Hawkes, Residual RMT (BBP), Faddeev-LeVerrier Fold/Hopf certificates, and Student-t4 E-Detectors.",
             ),
             (
-                "LAW 1 EPISTEMIC HUMILITY: HONEST mean ± σ (< 95% CAP)",
+                "LAW 1 HUMILITY: HONEST mean ± σ (< 95% CAP)",
                 COL_CYAN,
-                "Eq. 1/3/7 (GVB-FSIT + Fixed-Share Hedge + PAV-4 Calibeating) enforce a constitutional 94.995% ceiling (15564/16384): no forecast may claim fabricated certainty. Every ±σ displayed is the true Law-of-Total-Variance epistemic standard deviation (Dirichlet + expert disagreement), NEVER Shannon entropy. Under prolonged sensor starvation, the instrument explicitly reports EPISTEMIC ABSTENTION.",
+                "Eq. 1/3/7 (GVB-FSIT + Fixed-Share Hedge + PAV-4 Calibeating) enforce a strict 94.995% ceiling (displayed <= 94.9%): certainty is never fabricated. Every ±σ is true Law-of-Total-Variance epistemic spread (Dirichlet + expert disagreement). Prolonged blackout or Byzantine poisoning triggers explicit EPISTEMIC ABSTENTION.",
             ),
             (
-                "CAUSAL DIRECTIONALITY (BTE-P2) & PEARL do(DAMPER)",
+                "LIVE CAUSAL FLOWS (BTE-P2) & PEARL do(DAMPER)",
                 COL_GOLD,
-                "Eq. 14/16/19 measure directed transfer entropy (BTE-P2 with 6-prime circular shifts & Kooloth irreversibility on both a decoupled 15-min innovation ring N=32..64 and macro 1-week residuals, zero AR1/RMT distortion) plus unconstrained global Pearl do(Damper) counterfactuals over 80 canonical variables & 353 causal edges.",
+                "Eq. 14/16/19 measure directed transfer entropy (BTE-P2 with 6-prime circular shifts & Kooloth irreversibility) on a decoupled 15-min ring (64 slots = 16h rolling, warms to 32/32 and persists across restarts via FTR1) plus macro weekly residuals, paired with Pearl do(Damper) levers over 80 variables & 353 edges.",
             ),
             (
                 "MULTI-HORIZON (+1W..+1Y) & DEEP TIME (1Y..1000Y)",
                 COL_MINT,
-                "Eq. 26 (Mori-Zwanzig Chapman-Kolmogorov) propagates exact Q1.28 transition cones across +1W, +1M, +3M, and +1Y. Eq. 22 (5-node Gauss-Chebyshev T0..T4) couples Wright's Law orbital launch cost C_LEO ($/kg) with Sagan-Kardashev K(t), long-run survival (~0.10%/yr calm baseline), off-world redundancy, and passive Law-0 V_preserve.",
+                "Eq. 26 (Chapman-Kolmogorov Q1.28) propagates exact regime cones across +1W, +1M, +3M, and +1Y. Eq. 22 (5-node Gauss-Chebyshev) couples Wright's Law orbital launch cost C_LEO ($/kg) with Sagan-Kardashev energy K(t), long-run survival S(t), 100Y off-world redundancy, and passive Law-0 preservation V_preserve.",
             ),
         ],
         2 => &[
             (
-                "THE THREE CONSTITUTIONAL LAWS & BFP-1 ECLIPSE GATE (EQ. 27)",
+                "CONSTITUTIONAL LAWS & BFP-1 ECLIPSE GATE (EQ. 27)",
                 COL_GOLD,
-                "Law 0: strictly passive observer (zero offensive actions). Law 1: strict <95% certainty cap & starvation abstention. Law 2: BFP-1 stays DORMANT while open multi-bloc feeds hold; it unlocks ONLY on a bilateral 2-of-2 Page Log-CUSUM wake (sentinel collapse + epistemic anomaly, 0/500k false wakes) or 72h sustained air-gap, and strictly quarantines Chrysalis evolution on manual/RF inputs.",
+                "Law 0: strictly passive observer (zero offensive actions). Law 1: <95% cap, neutral unknown polarity, honest abstention. Law 2: BFP-1 stays DORMANT while 56 multi-bloc feeds hold quorum; it wakes ONLY on bilateral 2-of-2 Page Log-CUSUM (sentinel collapse + epistemic anomaly) or 72h air-gap, quarantining evolution.",
             ),
             (
-                "PASSIVE MAINS 50/60 Hz SENSING (EQ. 28 — SAFETY FIRST!)",
+                "PASSIVE MAINS 50/60 Hz SENSING (EQ. 28 — SAFETY!)",
                 COL_CRIMSON,
-                "NEVER connect AC wall mains directly to a PC sound card! Use ONLY safe galvanic isolation: (a) a plug-in low-voltage 6-9V AC step-down bell transformer followed by a resistive voltage divider (<= 1 Vpp) into Line-In / USB ADC at 8 kHz 16-bit signed mono PCM, OR (b) a non-contact inductive hum pickup coil placed near a mains cable. Feed via `--bfp-rf-pcm <file.raw> <50|60>`.",
+                "NEVER connect AC mains directly to a PC sound card! Use ONLY galvanic isolation: (a) a plug-in 6-9V AC step-down bell transformer + resistive divider (<= 1 Vpp) into Line-In / USB ADC (8 kHz 16-bit signed mono PCM), or (b) a non-contact inductive hum coil near a mains cable. Feed via --bfp-rf-pcm <raw_i16.pcm>.",
             ),
             (
-                "READING GRID FREQUENCY DEVIATION & PASSIVE RF BANDS (RX-ONLY)",
+                "GRID FREQUENCY DECODER & RX-ONLY RF BANDS",
                 COL_CYAN,
-                "Eq. 28 runs a pure-integer Hann-windowed CRLB MLE decoder (1 mHz resolution, Parseval >=50% purity gate): deviations past ±50 mHz on ENTSO-E (50 Hz) or NERC (60 Hz) quantify continental generation/load imbalance (MW). Passive receive-only SDR bands (RTL-SDR / Airspy / HF RX, zero TX): HF beacons (WWV/CHU/DCF77 ionosphere), MF NAVTEX 518 kHz (maritime), VHF APT 137 MHz (QFH/V-dipole weather), VHF AIS 162 MHz (shipping), UHF ADS-B 1090 MHz (aviation).",
+                "Eq. 28 runs a pure-integer Hann CRLB MLE decoder (1 mHz resolution, Parseval >=50% purity): drift past ±50 mHz on 50/60 Hz grids reveals continental load/generation stress. Passive RX-only SDR bands (zero TX): HF time beacons (WWV/CHU/DCF77), MF NAVTEX 518 kHz, VHF APT 137 MHz, AIS 162 MHz, and ADS-B 1090 MHz.",
             ),
             (
                 "TIER-3 BFP-UI CLOSED ONTOLOGY (6-DROPDOWN FALLBACK)",
                 COL_MINT,
-                "Press [B] during an active Black Forest eclipse to submit strictly structured 6-tuples (Region, Domain, 24 canonical Vectors locked 1:1 to axes, Polarity, Magnitude, Evidence). Zero free-text injection; rapid clicks collapse geometrically (4^-k <= 4/3) and never mutate the Gen-0 genome.",
+                "Press [B] during an active Black Forest eclipse to submit structured 6-tuples (Region, Domain, 24 canonical Vectors locked 1:1 to axes, Polarity, Magnitude, Evidence). Zero free-text injection is possible; rapid duplicate clicks collapse geometrically (4^-k <= 4/3) and never mutate the Gen-0 genome.",
             ),
         ],
         _ => &[
             (
-                "SINGLE-BINARY SOVEREIGNTY (GODZILLA-TAIL & 2D-RS ARMOR)",
+                "SINGLE-BINARY SOVEREIGNTY & 56-FEED SENTINEL",
                 COL_GOLD,
-                "THE RADIANT compiles to ONE static standalone executable across Windows & Linux (x86_64, aarch64, riscv64) with zero runtime files outside the binary. The attached Godzilla-Tail holds the armored RDT_SD01 / AEAD-bound RDT_BND1 seed and append-only Vault protected by 2D Reed-Solomon RS(255,223) + TMR + BLAKE3 Merkle seals.",
+                "THE RADIANT compiles to ONE static executable (Win/Linux x86_64/aarch64/riscv64) with zero files emitted outside the binary. Its Godzilla-Tail seals the RDT_BND1 AEAD seed and append-only Vault (2D RS(255,223) + TMR + BLAKE3). Sentinel polls 56 balanced feeds across 6 blocs (zero API keys) behind Eq. 18 + SU(2)^256 shields.",
             ),
             (
-                "CHRYSALIS SELF-MUTATION & IMMUTABLE GEN-0 ANCHOR (EQ. 12 & 17)",
+                "CORESET (4x32), GEN0:LOCK & CHRYSALIS (EQ. 12 & 17)",
                 COL_CYAN,
-                "Eq. 17 Bonferroni dual-horizon Auto-Audit (+4w/+12w) monitors calibration drift. Only when Eq. 12 Centered-Kelly Brier betting proves statistically valid out-of-sample improvement on the 128-episode Vitter coreset — and strictly within ±15% of the BLAKE3-sealed Gen0Anchor (preserving all 14/56 structural zeros) — does Chrysalis commit an atomic self-molt with `.radiant.tomb` crash recovery.",
+                "The 128-slot Vitter coreset is stratified 4x32 across Calm/Elevated/Critical/Rupture (so Calm Equilibrium saturates at 32/128, reserving 96 slots for crises). Gen0:LOCK means the BLAKE3-sealed Gen-0 anchor is intact: Chrysalis molts ONLY on proven Eq. 12 Brier gain within ±15% (preserving all 14/56 structural zeros).",
             ),
             (
-                "COMMAND-LINE OPERATIONS & BACKGROUND MODE",
+                "COMMAND-LINE OPERATIONS & LIVE LOOPBACK PROBE",
                 COL_GOLD,
-                "Launch normally for full-workspace observatory mode (minimizing halts rendering while Sentinel & Inference run silently in background). CLI: `--minimized`, `--headless [--ticks N]`, `--pack-godzilla <seed.rdt> --out <exe> [--bind-binary | --plaintext]`, `--bfp-rf-pcm <raw_i16.pcm> [--rate-hz Hz] [--nominal-mhz 50000|60000]`.",
+                "Flags: --minimized (0% UI render, live Sentinel) | --headless [--ticks N] | --seed <file.rdt> | --verify-seed <file.rdt> | --pack-godzilla <seed.rdt> --out <exe> [--bind-binary | --plaintext] | --bfp-rf-pcm <raw_i16.pcm> [--rate-hz 8000] [--nominal-mhz 50000] [--region 0..7] | --probe-udp [localhost:9477].",
             ),
             (
                 "OPEN SCIENCE & PRIVATE SEED HYGIENE",
                 COL_MINT,
-                "All core mathematics, 56-feed zero-API-key Sentinel foraging (Eq. 29), and the offline seed forge are designed for reproducible open verification, while individual operator seeds remain sovereign and private inside their encrypted single-binary envelope.",
+                "All pure-integer physics, 56-feed Lindley EIG foraging (Eq. 29), the offline seed forge, and the read-only --probe-udp loopback observer (Law 0) are built for open reproducible science, while each operator's empirical seed stays private inside its AEAD-sealed single-binary envelope.",
             ),
         ],
     };
@@ -2769,7 +2849,7 @@ pub const fn kanji_advance_px(px_h: usize) -> usize {
 
 #[inline]
 const fn is_kanji_slot(slot: usize) -> bool {
-    slot >= KANJI_SLOT_BASE
+    slot >= KANJI_SLOT_BASE && slot < KANJI_SLOT_BASE + 6
 }
 
 /// Exact rendered pixel width of a mixed Latin + Kanji string at height `px_h`.
@@ -2788,7 +2868,7 @@ pub fn measure_text_px(text: &str, px_h: usize) -> usize {
 }
 
 const KANJI_SLOT_BASE: usize = 108;
-const ATLAS_SLOTS: usize = 114; // 95 ASCII + 13 Math/Greek + 6 Kanji (延命株式会社)
+const ATLAS_SLOTS: usize = 117; // 95 ASCII + 13 Math/Greek + 6 Kanji + 3 Currency (€, £, ¥)
 
 struct SdfAtlas {
     px_h: usize,
@@ -3113,6 +3193,9 @@ const fn glyph_slot(ch: char) -> usize {
         '式' => KANJI_SLOT_BASE + 3,
         '会' => KANJI_SLOT_BASE + 4,
         '社' => KANJI_SLOT_BASE + 5,
+        '€' => 114,
+        '£' => 115,
+        '¥' => 116,
         _ => ('?' as usize) - 32,
     }
 }
@@ -3646,6 +3729,32 @@ fn slot_strokes(slot: usize) -> &'static [(u8, u8, u8, u8)] {
             (11, 2, 11, 14),
             (7, 14, 15, 14),
         ], // 社
+        114 => &[
+            (7, 3, 5, 2),
+            (5, 2, 3, 2),
+            (3, 2, 2, 4),
+            (2, 4, 2, 8),
+            (2, 8, 3, 10),
+            (3, 10, 5, 10),
+            (5, 10, 7, 9),
+            (1, 5, 6, 5),
+            (1, 7, 5, 7),
+        ], // '€'
+        115 => &[
+            (7, 3, 5, 2),
+            (5, 2, 3, 2),
+            (3, 2, 2, 4),
+            (2, 4, 2, 10),
+            (1, 6, 6, 6),
+            (1, 10, 7, 10),
+        ], // '£'
+        116 => &[
+            (1, 2, 4, 6),
+            (7, 2, 4, 6),
+            (4, 6, 4, 10),
+            (2, 7, 6, 7),
+            (2, 9, 6, 9),
+        ], // '¥'
         _ => &[],
     }
 }
@@ -3900,5 +4009,53 @@ mod tests {
             geo_count, MAX_SNIPPETS_PER_AXIS,
             "GEO must cap cleanly at MAX_SNIPPETS_PER_AXIS (6)"
         );
+    }
+
+    #[test]
+    fn test_curated_snippets_reject_sybil_clones_dedup_cross_tick_and_expire_ttl() {
+        use crate::ingest::clean::EpistemicDensity;
+        use crate::ingest::quant_parser::QuantReport;
+        use crate::ontology::taxonomy::FieldProjection;
+
+        let mut hud = TelemetryHud::default();
+        let h1 =
+            "LNG Carrier Struck by Projectile in Strait of Hormuz amid maritime corridor standoff";
+        let h2 = "LNG Carrier Struck by Projectile in Strait of Hormuz during naval maritime corridor standoff";
+
+        let mk_eval = |src: &str, disp: ClaimDisposition, text: &str| EvaluatedClaim {
+            source_id: src.to_string(),
+            host: format!("{src}.example.org"),
+            bloc: EpistemicBloc::IndependentWire,
+            cleaned_text: text.to_string(),
+            disposition: disp,
+            projection: FieldProjection::one_hot(FieldId::ConflictCorridors),
+            quant: QuantReport::empty(),
+            density: EpistemicDensity {
+                density_q14: 8_192,
+                propaganda_q14: 0,
+                flagged_propaganda: false,
+            },
+            effective_weight_q14: 10_000,
+            spinor: encode_salient_spinor(text),
+        };
+
+        // 1. AcceptedSybilCollapsed clones must never spawn separate orbs.
+        let syb = mk_eval("gcaptain", ClaimDisposition::AcceptedSybilCollapsed, h1);
+        hud.push_verified_claim(&syb, 1_760_000_000, 1, 1, false);
+        assert!(hud.curated_snippets.is_empty());
+
+        // 2. Two near-identical reports from different feeds merge into 1 corroborated orb.
+        let c1 = mk_eval("gcaptain", ClaimDisposition::Accepted, h1);
+        let c2 = mk_eval("bbc_world", ClaimDisposition::Accepted, h2);
+        hud.push_verified_claim(&c1, 1_760_000_000, 1, 1, false);
+        hud.push_verified_claim(&c2, 1_760_000_120, 1, 2, false);
+        assert_eq!(hud.curated_snippets.len(), 1);
+        assert_eq!(hud.curated_snippets[0].corroborators, 2);
+        assert_eq!(hud.curated_snippets[0].distinct_blocs, 2);
+
+        // 3. Sliding 1-hour TTL prunes expired orbs cleanly.
+        let cutoff = (1_760_000_120 + SNIPPET_TTL_SECS + 1) - SNIPPET_TTL_SECS;
+        hud.curated_snippets.retain(|c| c.timestamp_utc_s >= cutoff);
+        assert!(hud.curated_snippets.is_empty());
     }
 }

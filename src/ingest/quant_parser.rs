@@ -24,6 +24,7 @@ pub enum QuantUnit {
     MassTonnes,
     OilBpd,
     TempCelsiusDelta,
+    SeismicMagnitude,
     HumanCount,
     CurrencyUsd,
 }
@@ -58,62 +59,41 @@ impl QuantReport {
             c_leo_usd_per_kg: None,
         }
     }
+
+    /// Returns the physical-unit axis hint of the highest-severity measurement carrying one
+    /// (strictly physical/unit-grounded, never geographic).
+    pub fn dominant_unit_field(&self) -> Option<FieldId> {
+        let mut best_sev = -1i16;
+        let mut best_field = None;
+        for m in &self.measurements {
+            if let Some(f) = m.unit_field_hint {
+                if m.severity_q14 > best_sev {
+                    best_sev = m.severity_q14;
+                    best_field = Some(f);
+                }
+            }
+        }
+        best_field
+    }
 }
 
-const STRESS_CUES: &[&str] = &[
-    "surge",
-    "surges",
-    "surged",
-    "spike",
-    "spikes",
-    "spiked",
-    "jump",
-    "jumps",
-    "jumped",
-    "climb",
-    "climbs",
-    "climbed",
-    "soar",
-    "soars",
-    "soared",
-    "plunge",
-    "plunges",
-    "plunged",
-    "slump",
-    "slumps",
-    "collapse",
-    "collapses",
-    "slash",
-    "slashes",
-    "slashed",
-    "cut",
-    "cuts",
+/// Irreversible acute hazard & crisis cues grounded in UNDRR-ISC HIPs & PLOVER conflict classes.
+/// Always carry positive stress polarity (+1) even when paired with a downward verb (e.g. "blackout cuts").
+const ACUTE_HAZARD_CUES: &[&str] = &[
     "shortage",
     "deficit",
     "outage",
     "blackout",
-    "drop",
-    "drops",
-    "dropped",
-    "fall",
-    "falls",
-    "fell",
     "default",
     "defaults",
-    "inflation",
-    "devaluation",
     "drought",
     "famine",
     "flood",
-    "warming",
-    "anomaly",
-    "above",
-    "hike",
-    "hikes",
-    "tighten",
-    "tightens",
-    "widen",
-    "widens",
+    "collapse",
+    "collapses",
+    "slump",
+    "slumps",
+    "recession",
     "killed",
     "dead",
     "casualties",
@@ -129,9 +109,33 @@ const STRESS_CUES: &[&str] = &[
     "loss",
     "losses",
     "crisis",
+    "sanctions",
+    "embargo",
+    "attack",
+    "attacks",
+    "strike",
+    "strikes",
+    "breach",
+    "outbreak",
+    "epidemic",
+    "hyperinflation",
 ];
 
-const RELIEF_CUES: &[&str] = &[
+/// Continuous stress-level observables (dS/dx > 0; Correa et al. Fed FS & physical climate metrics):
+/// rising yields stress (+1), falling yields relief (-1).
+const LEVEL_STRESS_CUES: &[&str] = &[
+    "inflation",
+    "devaluation",
+    "warming",
+    "anomaly",
+    "hike",
+    "hikes",
+    "tighten",
+    "tightens",
+];
+
+/// De-escalation, recovery, and homeostatic buffer cues (PLOVER cooperation / Correa FS+).
+const RELIEF_BUFFER_CUES: &[&str] = &[
     "ease",
     "eases",
     "eased",
@@ -162,6 +166,63 @@ const RELIEF_CUES: &[&str] = &[
     "dampen",
 ];
 
+/// Pure upward directional operators sign(dx) = +1 (never stress on their own without dS/dx).
+const DELTA_UP_VERBS: &[&str] = &[
+    "surge",
+    "surges",
+    "surged",
+    "spike",
+    "spikes",
+    "spiked",
+    "jump",
+    "jumps",
+    "jumped",
+    "climb",
+    "climbs",
+    "climbed",
+    "soar",
+    "soars",
+    "soared",
+    "rise",
+    "rises",
+    "rose",
+    "increase",
+    "increases",
+    "increased",
+    "grew",
+    "grow",
+    "grows",
+    "widen",
+    "widens",
+    "above",
+];
+
+/// Pure downward directional operators sign(dx) = -1 (never stress on their own without dS/dx).
+const DELTA_DOWN_VERBS: &[&str] = &[
+    "plunge",
+    "plunges",
+    "plunged",
+    "slash",
+    "slashes",
+    "slashed",
+    "cut",
+    "cuts",
+    "drop",
+    "drops",
+    "dropped",
+    "fall",
+    "falls",
+    "fell",
+    "decline",
+    "declines",
+    "declined",
+    "shrink",
+    "shrinks",
+    "shrank",
+    "contract",
+    "contracts",
+    "contracted",
+];
 const LEO_CONTEXT_CUES: &[&str] = &[
     "leo",
     "orbit",
@@ -190,9 +251,6 @@ const TEMP_CONTEXT_CUES: &[&str] = &[
     "heatwave",
     "celsius",
     "preindustrial",
-    "threshold",
-    "global",
-    "surface",
     "arctic",
     "ocean",
 ];
@@ -321,12 +379,19 @@ fn trim_unit_word(s: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn local_polarity(folded_clause: &str, unit: QuantUnit, value_milli: i64) -> i8 {
-    // Human casualties / displacement are always acute stress (+1).
-    if matches!(unit, QuantUnit::HumanCount | QuantUnit::TempCelsiusDelta) {
+fn local_polarity(
+    folded_clause: &str,
+    unit: QuantUnit,
+    value_milli: i64,
+    observable_sign: i8,
+) -> i8 {
+    // 1. Intrinsically signed physical units (human casualties, climate delta, orbital C_LEO).
+    if matches!(
+        unit,
+        QuantUnit::HumanCount | QuantUnit::TempCelsiusDelta | QuantUnit::SeismicMagnitude
+    ) {
         return if value_milli >= 0 { 1 } else { -1 };
     }
-    // Orbital launch cost C_LEO: cost reduction is a positive civilizational buffer (-1 stress).
     if unit == QuantUnit::UsdPerKgLeo {
         let lower_cost = COST_REDUCTION_CUES
             .iter()
@@ -337,24 +402,65 @@ fn local_polarity(folded_clause: &str, unit: QuantUnit, value_milli: i64) -> i8 
         return 1;
     }
 
-    let stress_hits = STRESS_CUES
+    // 2. Irreversible acute hazards vs explicit de-escalation / relief buffers.
+    let acute_hits = ACUTE_HAZARD_CUES
         .iter()
         .filter(|&&c| contains_phrase_boundary(folded_clause, c))
         .count();
-    let relief_hits = RELIEF_CUES
+    let relief_hits = RELIEF_BUFFER_CUES
         .iter()
         .filter(|&&c| contains_phrase_boundary(folded_clause, c))
         .count();
+    if acute_hits > relief_hits {
+        return 1;
+    }
+    if relief_hits > acute_hits {
+        return -1;
+    }
 
-    if stress_hits > relief_hits {
+    // 3. Continuous state-variable signed derivative: sign(dS) = sign(dS/dx) * sign(dx).
+    let up_hits = DELTA_UP_VERBS
+        .iter()
+        .filter(|&&c| contains_phrase_boundary(folded_clause, c))
+        .count();
+    let down_clause = crate::ontology::taxonomy::strip_phrase_boundary(
+        &crate::ontology::taxonomy::strip_phrase_boundary(folded_clause, "cut-off"),
+        "cut off",
+    );
+    let down_hits = DELTA_DOWN_VERBS
+        .iter()
+        .filter(|&&c| contains_phrase_boundary(&down_clause, c))
+        .count();
+    let delta_sign: i8 = if up_hits > down_hits {
         1
-    } else if relief_hits > stress_hits {
+    } else if down_hits > up_hits || (up_hits == 0 && value_milli < 0) {
         -1
-    } else if value_milli < 0 {
-        1
-    } else if stress_hits > 0 {
+    } else {
+        0
+    };
+
+    let level_stress_hits = LEVEL_STRESS_CUES
+        .iter()
+        .filter(|&&c| contains_phrase_boundary(folded_clause, c))
+        .count();
+    let ds_dx: i8 = if observable_sign != 0 {
+        observable_sign.signum()
+    } else if matches!(
+        unit,
+        QuantUnit::UsdPerBarrel | QuantUnit::PricePerMwh | QuantUnit::PricePerMmbtu
+    ) || level_stress_hits > 0
+    {
         1
     } else {
+        0
+    };
+
+    if ds_dx != 0 && delta_sign != 0 {
+        ds_dx * delta_sign
+    } else if level_stress_hits > 0 {
+        1
+    } else {
+        // Law 1: never fabricate stress polarity when observable sensitivity dS/dx is unknown.
         0
     }
 }
@@ -440,14 +546,26 @@ fn calibrate_severity(
             // +1.5°C -> 8,192; +2.0°C -> 9,362; +3.0°C -> 10,922.
             (hill_q14(abs_m, 1_500), Some(FieldId::ClimateWaterFood))
         }
+        QuantUnit::SeismicMagnitude => {
+            // Civilizational Gutenberg-Richter Mw above M5.5:
+            // routine M <= 5.5 -> 0; M6.0 -> ~2,730 (17%); M6.8 -> ~5,605 (34%); M7.4 -> ~7,075 (43%).
+            let excess = abs_m.saturating_sub(5_500);
+            (hill_q14(excess, 2_500), Some(FieldId::ClimateWaterFood))
+        }
         QuantUnit::HumanCount => {
-            // Fatalities/casualties weighted 10x per capita relative to displacement/evacuation.
+            // Civilizational macro-scale demographic threshold (base = 500 effective persons, 5 decades):
+            // local episodic tragedies (<= 100 dead) -> 0%; 500 casualties -> ~14%;
+            // 250k displaced -> ~54%; 1.5M displaced -> ~70%; 10M+ -> ~86%.
             let eff = if is_fatal_human {
-                abs_whole.saturating_mul(10)
+                abs_whole.saturating_mul(5)
             } else {
                 abs_whole
             };
-            (log_decade_q14(eff.max(1), 10, 6 * Q14_ONE), None)
+            if eff <= 500 {
+                (0, None)
+            } else {
+                (log_decade_q14(eff, 500, 5 * Q14_ONE), None)
+            }
         }
         QuantUnit::CurrencyUsd => {
             // $10M -> ~4,096; $1B -> ~8,192; $100B -> ~12,288; $1T -> ~14,746.
@@ -462,6 +580,12 @@ fn calibrate_severity(
 /// Extracts all physical, economic, demographic, and orbital quantities from `raw`
 /// using strictly pure-integer `i64` / `Q1.14` arithmetic (zero floats, zero geo bias).
 pub fn extract_quantities(raw: &str) -> QuantReport {
+    extract_quantities_with_observable_sign(raw, 0)
+}
+
+/// Extracts quantitative measurements with an explicit observable stress-sensitivity sign
+/// `observable_sign = sign(dS/dx)` in `{-1, 0, +1}` (from canonical `MacroVarSpec::is_damper_or_buffer`).
+pub fn extract_quantities_with_observable_sign(raw: &str, observable_sign: i8) -> QuantReport {
     let cleaned = clean_clause(raw);
     if cleaned.is_empty() {
         return QuantReport::empty();
@@ -478,6 +602,15 @@ pub fn extract_quantities(raw: &str) -> QuantReport {
     let temp_ctx = TEMP_CONTEXT_CUES
         .iter()
         .any(|&c| contains_phrase_boundary(&folded, c));
+    let official_green_bg = contains_phrase_boundary(&folded, "green earthquake")
+        || contains_phrase_boundary(&folded, "green flood")
+        || contains_phrase_boundary(&folded, "green forest fire")
+        || contains_phrase_boundary(&folded, "green normal");
+    let seismic_ctx = !official_green_bg
+        && (contains_phrase_boundary(&folded, "earthquake")
+            || contains_phrase_boundary(&folded, "seismic")
+            || contains_phrase_boundary(&folded, "quake")
+            || contains_phrase_boundary(&folded, "aftershock"));
 
     let mut measurements = Vec::new();
     let mut c_leo_usd_per_kg: Option<u32> = None;
@@ -485,6 +618,45 @@ pub fn extract_quantities(raw: &str) -> QuantReport {
     let mut idx = 0usize;
     while idx < tokens.len() {
         let tok = tokens[idx];
+        let prev_unit_tok = if idx > 0 {
+            trim_unit_word(tokens[idx - 1])
+        } else {
+            String::new()
+        };
+
+        // 0. Physical seismic moment magnitude prefix ("M5.20", "Mw6.8") under seismic context.
+        if seismic_ctx {
+            let trimmed_tok = tok.trim_matches(|c: char| !c.is_alphanumeric() && c != '.');
+            let mag_rest = trimmed_tok
+                .strip_prefix("Mw")
+                .or_else(|| trimmed_tok.strip_prefix("mw"))
+                .or_else(|| trimmed_tok.strip_prefix('M'))
+                .or_else(|| trimmed_tok.strip_prefix('m'));
+            if let Some(rest) = mag_rest {
+                if let Some((mag_milli, c_len, None)) = parse_numeric_prefix(rest) {
+                    if c_len == rest.len() && (3_000..=10_000).contains(&mag_milli) {
+                        let (severity_q14, unit_field_hint) =
+                            calibrate_severity(QuantUnit::SeismicMagnitude, mag_milli, false);
+                        let polarity = local_polarity(
+                            &folded,
+                            QuantUnit::SeismicMagnitude,
+                            mag_milli,
+                            observable_sign,
+                        );
+                        measurements.push(QuantMeasurement {
+                            unit: QuantUnit::SeismicMagnitude,
+                            value_milli: mag_milli,
+                            polarity,
+                            severity_q14,
+                            unit_field_hint,
+                        });
+                        idx += 1;
+                        continue;
+                    }
+                }
+            }
+        }
+
         let Some((mut val_milli, consumed, currency)) = parse_numeric_prefix(tok) else {
             idx += 1;
             continue;
@@ -492,6 +664,32 @@ pub fn extract_quantities(raw: &str) -> QuantReport {
 
         let tail_raw = &tok[consumed..];
         let tail = trim_unit_word(tail_raw);
+
+        // 0b. GDACS / bulletin form "(Magnitude 7.4M, ...)" before 'm' is scaled as million.
+        if seismic_ctx
+            && currency.is_none()
+            && prev_unit_tok == "magnitude"
+            && (tail.is_empty() || tail == "m")
+            && (3_000..=10_000).contains(&val_milli)
+        {
+            let (severity_q14, unit_field_hint) =
+                calibrate_severity(QuantUnit::SeismicMagnitude, val_milli, false);
+            let polarity = local_polarity(
+                &folded,
+                QuantUnit::SeismicMagnitude,
+                val_milli,
+                observable_sign,
+            );
+            measurements.push(QuantMeasurement {
+                unit: QuantUnit::SeismicMagnitude,
+                value_milli: val_milli,
+                polarity,
+                severity_q14,
+                unit_field_hint,
+            });
+            idx += 1;
+            continue;
+        }
         let next1 = tokens
             .get(idx + 1)
             .map(|s| trim_unit_word(s))
@@ -574,9 +772,16 @@ pub fn extract_quantities(raw: &str) -> QuantReport {
             matched = Some((QuantUnit::PricePerMmbtu, val_milli, false));
         }
         // 7. Temperature anomaly °C
-        else if matches!(unit_word, "°c" | "c") && (tail_raw.contains('°') || temp_ctx)
+        else if (unit_word == "°c"
+            || (unit_word == "c"
+                && temp_ctx
+                && (tail_raw.contains('°')
+                    || tok.starts_with('+')
+                    || tok.starts_with('-')
+                    || tok.contains('.'))))
             || (unit_word.is_empty()
                 && (matches!(after_scale_next1, "°c" | "celsius")
+                    || (after_scale_next1 == "c" && temp_ctx)
                     || (after_scale_next1 == "degrees" && after_scale_next2 == "celsius")))
         {
             // Guard against mistaking bare years like "2026" for temperature.
@@ -725,7 +930,7 @@ pub fn extract_quantities(raw: &str) -> QuantReport {
 
         if let Some((unit, norm_milli, is_fatal)) = matched {
             let (severity_q14, unit_field_hint) = calibrate_severity(unit, norm_milli, is_fatal);
-            let polarity = local_polarity(&folded, unit, norm_milli);
+            let polarity = local_polarity(&folded, unit, norm_milli, observable_sign);
             measurements.push(QuantMeasurement {
                 unit,
                 value_milli: norm_milli,
@@ -860,5 +1065,113 @@ mod tests {
         assert!(!giant.measurements.is_empty());
         assert!(giant.max_severity_q14 <= Q14_ONE_I16);
         assert!(giant.signed_shock_q14.abs() <= Q14_ONE_I16);
+    }
+
+    #[test]
+    fn test_signed_derivative_polarity_and_positive_growth_neutrality() {
+        // Unknown observable with bare upward verb -> Law-1 neutral (0), never fabricated crimson (+1).
+        let gst = extract_quantities("Centre GST collections jump 27% in fiscal year");
+        assert_eq!(gst.measurements.len(), 1);
+        assert_eq!(gst.measurements[0].polarity, 0);
+        assert_eq!(gst.signed_shock_q14, 0);
+        assert_eq!(gst.dominant_unit_field(), None);
+
+        // Homeostatic buffer/capacity observable (dS/dx = -1): jump -> relief (-1), plunge -> stress (+1).
+        let cap_up =
+            extract_quantities_with_observable_sign("Renewable grid capacity jumps 25%", -1);
+        assert_eq!(cap_up.measurements[0].polarity, -1);
+        assert!(cap_up.signed_shock_q14 < 0);
+
+        let harvest_down = extract_quantities_with_observable_sign("Grain reserves plunge 25%", -1);
+        assert_eq!(harvest_down.measurements[0].polarity, 1);
+        assert!(harvest_down.signed_shock_q14 > 0);
+
+        // Stress-level observable (dS/dx = +1): drop -> relief (-1), surge -> stress (+1).
+        let infl_down = extract_quantities_with_observable_sign("Core CPI inflation drops 2.1%", 1);
+        assert_eq!(infl_down.measurements[0].polarity, -1);
+        assert!(infl_down.signed_shock_q14 < 0);
+
+        // Irreversible acute hazard overrides downward verb ("blackout cuts").
+        let blackout = extract_quantities_with_observable_sign(
+            "Grid blackout cuts transmission supply by 40%",
+            1,
+        );
+        assert_eq!(blackout.measurements[0].polarity, 1);
+        assert!(blackout.signed_shock_q14 > 0);
+    }
+
+    #[test]
+    fn test_celsius_rocket_designation_guard_and_seismic_magnitude() {
+        // Rocket designation "6C" must never parse as +6°C global warming.
+        let rocket = extract_quantities(
+            "Global orbital launch telemetry mission Long March 6C | 4 satellites status Success spaceflight LEO cadence",
+        );
+        assert!(
+            rocket.measurements.is_empty(),
+            "Long March 6C falsely parsed as quantity: {rocket:?}"
+        );
+
+        // Space-separated JMA Celsius anomaly must parse cleanly onto ClimateWaterFood.
+        let jma =
+            extract_quantities("JMA global surface temperature climate anomaly +0.78 C (2026-10)");
+        assert_eq!(jma.measurements.len(), 1);
+        assert_eq!(jma.measurements[0].unit, QuantUnit::TempCelsiusDelta);
+        assert_eq!(jma.measurements[0].value_milli, 780);
+        assert_eq!(jma.dominant_unit_field(), Some(FieldId::ClimateWaterFood));
+
+        // Official GDACS "Green earthquake" certified zero-impact background emits no seismic crisis shock.
+        let gdacs_green = extract_quantities(
+            "Green earthquake (Magnitude 5.7M, Depth:18km) in Rat Islands 03/12/2026",
+        );
+        assert!(
+            gdacs_green.measurements.is_empty(),
+            "GDACS Green background quake must not emit crisis shock: {gdacs_green:?}"
+        );
+
+        // Significant non-Green USGS M6.80 & GDACS Orange M7.4M scale monotonically on CLM.
+        let usgs = extract_quantities(
+            "Seismic earthquake magnitude M6.80 infrastructure shock near coastal fault",
+        );
+        assert_eq!(usgs.measurements.len(), 1);
+        assert_eq!(usgs.measurements[0].unit, QuantUnit::SeismicMagnitude);
+        assert_eq!(usgs.measurements[0].value_milli, 6_800);
+        assert!(usgs.max_severity_q14 >= 4_500);
+        assert_eq!(usgs.dominant_unit_field(), Some(FieldId::ClimateWaterFood));
+
+        let gdacs_orange = extract_quantities(
+            "Orange earthquake (Magnitude 7.4M, Depth:10km) affecting populated basin",
+        );
+        assert_eq!(gdacs_orange.measurements.len(), 1);
+        assert_eq!(
+            gdacs_orange.measurements[0].unit,
+            QuantUnit::SeismicMagnitude
+        );
+        assert!(gdacs_orange.max_severity_q14 > usgs.max_severity_q14);
+
+        // Sub-civilizational local tragedy (100 dead) stays 0% shock vs 1.5M displaced crisis (>= 60%).
+        let boat =
+            extract_quantities("West Africa sea tragedy believed to leave more than 100 dead");
+        assert_eq!(boat.max_severity_q14, 0);
+        let haiti = extract_quantities(
+            "Record 1.5 million displaced in Haiti, UN migration agency reports",
+        );
+        assert!(haiti.max_severity_q14 >= 10_000);
+
+        // Monetary relief "$7.4M" near "earthquake" must remain CurrencyUsd, not SeismicMagnitude.
+        let aid = extract_quantities("Emergency $7.4M earthquake recovery grant approved");
+        assert_eq!(aid.measurements.len(), 1);
+        assert_eq!(aid.measurements[0].unit, QuantUnit::CurrencyUsd);
+    }
+
+    #[test]
+    fn bond_auction_cutoff_yield_stays_law1_neutral() {
+        let r = extract_quantities_with_observable_sign(
+            "Government Stock - Auction Results: Cut-off 7.06% GS 2041 Implicit Yield at cut-off 7.5394%",
+            -1,
+        );
+        assert_eq!(
+            r.signed_shock_q14, 0,
+            "threshold noun phrase 'cut-off' must never fire DELTA_DOWN_VERBS 'cut'"
+        );
     }
 }

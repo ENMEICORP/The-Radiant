@@ -21,8 +21,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::dynamics::DynamicsStasisState;
+use crate::dynamics::causal::BTE_MAX_WINDOW;
 use crate::dynamics::hawkes::{CSD_WINDOW, HawkesStasisState};
+use crate::dynamics::{DynamicsStasisState, FastTeStasisState};
 use crate::inference::InferenceStasisState;
 use crate::inference::calibrator::{
     CalibratorStasisState, NUM_EXPERTS, NUM_PAV4_STRATA, OperatorMask,
@@ -49,6 +50,7 @@ pub const MAX_STATE_CHUNKS: usize = 32;
 const STATE_MAGIC: [u8; 4] = *b"RDST";
 const STATE_VERSION: u16 = 1;
 const STATE_HEADER_LEN: usize = 16;
+const FAST_TE_EXT_MAGIC: [u8; 4] = *b"FTR1";
 
 const FRAG_MAGIC: [u8; 4] = *b"RDSF";
 const FRAG_HEADER_LEN: usize = 16;
@@ -107,6 +109,10 @@ struct ByteReader<'a> {
 impl<'a> ByteReader<'a> {
     fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
+    }
+
+    fn remaining(&self) -> usize {
+        self.buf.len().saturating_sub(self.pos)
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8], VaultStateError> {
@@ -320,6 +326,31 @@ impl RadiantVaultState {
             body.extend_from_slice(h_digest);
         }
 
+        // 7. Optional backward-compatible trailing fast 15-min BTE-P2 ring (`FTR1`)
+        if let Some(ft) = &self.dynamics.fast_te {
+            body.extend_from_slice(&FAST_TE_EXT_MAGIC);
+            body.push(ft.len);
+            body.push(ft.pos);
+            match ft.bucket_idx {
+                Some(b) => {
+                    body.push(1);
+                    body.extend_from_slice(&b.to_le_bytes());
+                }
+                None => {
+                    body.push(0);
+                    body.extend_from_slice(&0u64.to_le_bytes());
+                }
+            }
+            for &v in &ft.accum_q14 {
+                body.extend_from_slice(&v.to_le_bytes());
+            }
+            for row in &ft.ring_q14 {
+                for &v in row {
+                    body.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+
         // Assemble framed RDST image + trailing BLAKE3-256 seal
         let mut out = Vec::with_capacity(STATE_HEADER_LEN + body.len() + 32);
         out.extend_from_slice(&STATE_MAGIC);
@@ -388,7 +419,7 @@ impl RadiantVaultState {
         let history_pos = r.read_u8()?;
         let history_accum_q28 = r.read_i64()?;
 
-        let dynamics = DynamicsStasisState {
+        let mut dynamics = DynamicsStasisState {
             hawkes: HawkesStasisState {
                 saved_utc_s: hawkes_saved_utc_s,
                 tick: hawkes_tick,
@@ -400,6 +431,7 @@ impl RadiantVaultState {
                 history_accum_q28,
             },
             pearl_top_k,
+            fast_te: None,
         };
 
         // 3. Brick 5 InferenceStasisState
@@ -524,6 +556,40 @@ impl RadiantVaultState {
         for _ in 0..hash_count {
             let h_bytes: [u8; 32] = r.take(32)?.try_into().unwrap();
             seen_hashes.push(h_bytes);
+        }
+
+        // 7. Optional backward-compatible trailing fast 15-min BTE-P2 ring (`FTR1`)
+        if r.remaining() > 0 {
+            let tag = r.take(4)?;
+            if tag != FAST_TE_EXT_MAGIC {
+                return Err(VaultStateError::CorruptSubpayload("FastTeStasisState"));
+            }
+            let len = r.read_u8()?;
+            let pos = r.read_u8()?;
+            let has_bucket = r.read_u8()?;
+            let raw_bucket = r.read_u64()?;
+            let bucket_idx = if has_bucket != 0 {
+                Some(raw_bucket)
+            } else {
+                None
+            };
+            let mut accum_q14 = [0i32; NUM_FIELDS];
+            for v in &mut accum_q14 {
+                *v = r.read_i32()?;
+            }
+            let mut ring_q14 = [[0i32; BTE_MAX_WINDOW]; NUM_FIELDS];
+            for row in &mut ring_q14 {
+                for v in row.iter_mut() {
+                    *v = r.read_i32()?;
+                }
+            }
+            dynamics.fast_te = Some(FastTeStasisState {
+                ring_q14,
+                accum_q14,
+                len,
+                pos,
+                bucket_idx,
+            });
         }
 
         Ok(Self {
@@ -849,5 +915,53 @@ mod tests {
             );
         }
         assert_eq!(ckpt1.seen_hashes.len(), SEEN_HASH_RING_CAP);
+    }
+
+    #[test]
+    fn test_vault_state_ftr1_fast_te_roundtrip_hiatus_and_legacy_compat() {
+        use crate::dynamics::FAST_TE_CADENCE_SECS;
+        use crate::seed::RadiantSeed;
+
+        let mut ckpt = build_rich_vault_state(3, 18, 6);
+        ckpt.dynamics.fast_te = None;
+        let legacy_bytes = ckpt.to_bytes();
+        let legacy_dec = RadiantVaultState::from_bytes(&legacy_bytes).expect("legacy decode");
+        assert_eq!(legacy_dec.dynamics.fast_te, None);
+
+        let mut ring_q14 = [[0i32; BTE_MAX_WINDOW]; NUM_FIELDS];
+        for f in 0..NUM_FIELDS {
+            for k in 0..14usize {
+                ring_q14[f][k] = ((f as i32 + 1) * 317) - ((k as i32) * 19);
+            }
+        }
+        let ft = FastTeStasisState {
+            ring_q14,
+            accum_q14: [120, -240, 360, 0, 512, -90, 777, 42],
+            len: 14,
+            pos: 14,
+            bucket_idx: Some(1_955_555),
+        };
+        ckpt.dynamics.fast_te = Some(ft.clone());
+
+        let ftr1_bytes = ckpt.to_bytes();
+        assert_eq!(ftr1_bytes.len(), legacy_bytes.len() + 2_095);
+        let mut sectors = ckpt.to_vault_sectors(1).expect("ftr1 sectors");
+        let (decoded, _) =
+            RadiantVaultState::decode_latest_from_vault_sectors(&mut sectors).expect("ftr1 decode");
+        assert_eq!(decoded, ckpt);
+        assert_eq!(decoded.dynamics.fast_te.as_ref(), Some(&ft));
+
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let saved_ts = decoded.dynamics.hawkes.saved_utc_s;
+        let mut dyn_eng = DynamicsEngine::new();
+
+        // Hiatus < 16 h: exact 0-LSB resume of fast 15-min BTE-P2 ring.
+        dyn_eng.restore_from_stasis(&seed, &decoded.dynamics, saved_ts + 3_600);
+        assert_eq!(dyn_eng.export_stasis(saved_ts + 3_600).fast_te, Some(ft));
+
+        // Hiatus >= 16 h: clean reset prevents stale mixed time-base bias.
+        let stale_ts = saved_ts + (BTE_MAX_WINDOW as u64) * FAST_TE_CADENCE_SECS;
+        dyn_eng.restore_from_stasis(&seed, &decoded.dynamics, stale_ts);
+        assert_eq!(dyn_eng.export_stasis(stale_ts).fast_te, None);
     }
 }

@@ -19,6 +19,7 @@ use crate::math::fixed::{
 };
 use crate::math::linalg::{DIM8, SylvesterInertia, sylvester_inertia_8x8_q14};
 use crate::math::spinor::{GhrrVector, fnv1a_64};
+use crate::ontology::mechanisms::CANONICAL_VARS;
 use crate::ontology::taxonomy::{FieldId, FieldProjection, NUM_FIELDS};
 use crate::seed::{RadiantSeed, encode_salient_spinor};
 
@@ -26,7 +27,7 @@ use super::clean::{
     EpistemicDensity, NoiseCategory, NoiseVerdict, classify_noise, clean_clause,
     score_epistemic_density,
 };
-use super::quant_parser::{QuantReport, extract_quantities};
+use super::quant_parser::{QuantReport, extract_quantities_with_observable_sign};
 
 /// Constitutional Law 1: maximum epistemic certainty (`95%` in `Q1.14`).
 pub const MAX_CERTAINTY_Q14: i16 = 15_565;
@@ -36,6 +37,12 @@ pub const UNCORROBORATED_OPEN_CAP_Q14: i16 = 4_915;
 
 /// Cosine similarity threshold (`0.90` in `Q1.14`) flagging intra-bloc/host Sybil clones.
 pub const SYBIL_CLONE_COS_Q14: i16 = 14_746;
+
+/// Spinor cosine similarity threshold (`0.45` in `Q1.14`, `+14.4 sigma` over `SU(2)^256` null
+/// `sigma_0 = 1/32 = 3.125%`) for collapsing repetitive same-host same-axis boilerplate bursts
+/// and cross-tick event duplicates (empirically separating distinct agency circulars `<= 38%`
+/// from template and same-event clusters `>= 47%`).
+pub const SAME_HOST_BOILERPLATE_COS_Q14: i16 = 7_373;
 
 /// Spectral dispersion eigenvalue threshold (`0.12` in `Q1.14`) for Sylvester Byzantine alarm.
 pub const BYZANTINE_DISPERSION_TAU_Q14: i32 = 1_966;
@@ -387,11 +394,20 @@ fn signed_state_vec(proj: &FieldProjection, shock_q14: i16) -> [i32; DIM8] {
 pub struct TruthLedger {
     sources: BTreeMap<String, SourceReputation>,
     quarantined_hosts: HashSet<String>,
+    /// Optional nominal axis prior for domain-dedicated single-axis institutional/telemetry
+    /// sensors (multi-domain wires remain absent = flat uniform prior). Applied strictly
+    /// multiplicatively (`3/2` only when `w[f0] > 0`) so zero evidence is never fabricated.
+    channel_priors: BTreeMap<String, FieldId>,
 }
 
 impl TruthLedger {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Registers a calibrated Bayesian nominal axis prior for a domain-dedicated sensor.
+    pub fn set_channel_prior(&mut self, source_id: impl Into<String>, field: FieldId) {
+        self.channel_priors.insert(source_id.into(), field);
     }
 
     pub fn register_source(
@@ -511,41 +527,107 @@ impl TruthLedger {
             }
 
             let density = score_epistemic_density(&cleaned);
-            let quant = extract_quantities(&cleaned);
-            let projection = seed.project_text(&cleaned);
+            let mut projection = seed.project_text(&cleaned);
             let spinor = encode_salient_spinor(&cleaned);
 
             // DIP-EDL marginal evidence gate + SU(2)^256 hyperdimensional OOD check:
             // Simplex normalization alone destroys marginal evidence count (a single accidental
             // unigram in a local human-interest story normalizes to 100% on one axis). Require
-            // at least one orthogonal civilizational witness:
-            //   (1) >= 2 distinct canonical mechanisms co-activated, OR
-            //   (2) quantitative macro/physical measurement (`quant_sev > 0` or `C_LEO`), OR
-            //   (3) non-uniform simplex projection with institutional/factual density >= 25%, OR
-            //   (4) `SU(2)^256` historical analog resonance >= 20.0% (`> 6 sigma` over null).
+            // a resolved non-uniform simplex AND at least one orthogonal civilizational witness:
+            //   (1) structured physical/macro telemetry or BFP operator tuple, OR
+            //   (2) >= 2 distinct canonical mechanisms co-activated, OR
+            //   (3) signed directional macro shock (`|signed_shock_q14| >= 15%`) or `C_LEO`, OR
+            //   (4) `SU(2)^256` historical analog resonance >= 20.0% (`> 6 sigma` over null), or
+            //   (5) dedicated-agency nominal-axis mechanism hit with >= 25% factual density.
             let in_domain_simplex = projection != FieldProjection::uniform();
-            let active_mech_count = if in_domain_simplex {
-                seed.activate_nodes(&cleaned).len()
+            let active_nodes = if in_domain_simplex {
+                seed.activate_nodes(&cleaned)
+            } else {
+                Vec::new()
+            };
+            let active_mech_count = active_nodes.len();
+
+            // Exact observable stress sensitivity sign(dS/dx) directly from canonical MacroVarSpec:
+            // homeostatic buffers/dampers carry dS/dx = -1, stress drivers carry dS/dx = +1.
+            let mut sensitivity_balance = 0i64;
+            for &(node_id, act_q14) in &active_nodes {
+                let spec = CANONICAL_VARS
+                    .get(node_id as usize)
+                    .filter(|s| s.id == node_id)
+                    .or_else(|| CANONICAL_VARS.iter().find(|s| s.id == node_id));
+                if let Some(s) = spec {
+                    let sign = if s.is_damper_or_buffer { -1i64 } else { 1i64 };
+                    sensitivity_balance += sign * (act_q14.max(1) as i64);
+                }
+            }
+            let observable_sign: i8 = if sensitivity_balance > 0 {
+                1
+            } else if sensitivity_balance < 0 {
+                -1
             } else {
                 0
             };
-            let has_macro_quant = quant.max_severity_q14 > 0 || quant.c_leo_usd_per_kg.is_some();
-            let has_institutional_simplex = in_domain_simplex && density.density_q14 >= 4_096;
-            let has_spinor_resonance = seed
+            let quant = extract_quantities_with_observable_sign(&cleaned, observable_sign);
+
+            let top_analog = seed
                 .nearest_analogs(&spinor, 1)
                 .first()
-                .is_some_and(|&(_, sim_q14)| sim_q14 >= OOD_ANALOG_RESONANCE_FLOOR_Q14);
-            let structured_domain_channel = matches!(
+                .copied()
+                .filter(|&(_, sim_q14)| sim_q14 >= OOD_ANALOG_RESONANCE_FLOOR_Q14);
+            let has_spinor_resonance = top_analog.is_some();
+
+            // Never permit FieldProjection::uniform() to tie-break onto axis 0 (GEO).
+            // Resolve uniform lexical projections strictly via physical-unit axis or >= 6-sigma
+            // SU(2)^256 historical analog resonance; otherwise reject as out-of-domain.
+            if projection == FieldProjection::uniform() {
+                if let Some(unit_field) = quant.dominant_unit_field() {
+                    projection = FieldProjection::one_hot(unit_field);
+                } else if let Some((analog_idx, _)) = top_analog {
+                    if let Some(ap) = seed.analogs.get(analog_idx) {
+                        if ap.projection != FieldProjection::uniform() {
+                            projection = ap.projection;
+                        }
+                    }
+                }
+            }
+            let resolved_simplex = projection != FieldProjection::uniform();
+            if resolved_simplex {
+                if let Some(&prior_field) = self.channel_priors.get(&rc.source_id) {
+                    let fi = prior_field.index();
+                    if projection.weights_q14[fi] > 0 {
+                        let mut raw = [0i32; NUM_FIELDS];
+                        let mut best_f = projection.primary_field();
+                        let mut best_v = -1i32;
+                        for f in 0..NUM_FIELDS {
+                            let base = projection.weights_q14[f].max(0) as i32;
+                            let v = if f == fi { (base * 3) / 2 } else { base };
+                            raw[f] = v;
+                            if v > best_v {
+                                best_v = v;
+                                best_f = FieldId::from_u8(f as u8);
+                            }
+                        }
+                        projection = FieldProjection::from_raw_weights(raw, best_f);
+                    }
+                }
+            }
+
+            let has_macro_quant =
+                quant.signed_shock_q14.abs() >= 2_458 || quant.c_leo_usd_per_kg.is_some();
+            let physical_or_bfp_channel = matches!(
                 rc.tier,
-                SourceTier::TelemetryPhysical
-                    | SourceTier::OfficialInstitutional
-                    | SourceTier::BfpStructured
+                SourceTier::TelemetryPhysical | SourceTier::BfpStructured
             );
-            let has_marginal_evidence = (structured_domain_channel && in_domain_simplex)
-                || active_mech_count >= 2
-                || has_macro_quant
-                || has_institutional_simplex
-                || has_spinor_resonance;
+            let dedicated_domain_hit = active_mech_count >= 1
+                && self.channel_priors.get(&rc.source_id).copied()
+                    == Some(projection.primary_field())
+                && density.density_q14 >= 4_096;
+            let has_marginal_evidence = resolved_simplex
+                && (physical_or_bfp_channel
+                    || active_mech_count >= 2
+                    || has_macro_quant
+                    || has_spinor_resonance
+                    || dedicated_domain_hit);
             if !has_marginal_evidence {
                 rejected_noise_count += 1;
                 evaluated.push(EvaluatedClaim {
@@ -609,12 +691,14 @@ impl TruthLedger {
                 if evaluated[ib].disposition != ClaimDisposition::Accepted {
                     continue;
                 }
-                let same_origin = evaluated[ia].host == evaluated[ib].host
-                    || evaluated[ia].bloc == evaluated[ib].bloc;
-                if same_origin
-                    && evaluated[ia].spinor.similarity_q14(&evaluated[ib].spinor)
-                        >= SYBIL_CLONE_COS_Q14
-                {
+                let same_host = evaluated[ia].host == evaluated[ib].host;
+                let same_bloc = evaluated[ia].bloc == evaluated[ib].bloc;
+                let same_axis = evaluated[ia].projection.primary_field()
+                    == evaluated[ib].projection.primary_field();
+                let sim = evaluated[ia].spinor.similarity_q14(&evaluated[ib].spinor);
+                let is_clone = (same_host && same_axis && sim >= SAME_HOST_BOILERPLATE_COS_Q14)
+                    || ((same_host || same_bloc) && sim >= SYBIL_CLONE_COS_Q14);
+                if is_clone {
                     members.push(ib);
                 }
             }
@@ -692,10 +776,58 @@ impl TruthLedger {
             sylvester_inertia_8x8_q14(&pre_cov, BYZANTINE_DISPERSION_TAU_Q14);
         let spectral_byzantine_alarm = pre_filter_sylvester.pos > 0;
 
-        // 4. Compute robust weighted consensus center (cross-bloc & reliability weighted).
-        let (center_proj, center_shock) = compute_weighted_center(&evaluated, &surviving);
+        // 4. Classify batch geometry: Single-Topic Corroborated Consensus vs Multi-Axis Planetary Tick.
+        //    A single host emitting many RSS items counts once per (axis, host) so bursty feeds cannot
+        //    masquerade as cross-bloc consensus and brand orthogonal physical/UN domains Byzantine.
+        let mut axis_surviving: [Vec<usize>; NUM_FIELDS] = std::array::from_fn(|_| Vec::new());
+        let mut axis_hosts_map: [BTreeMap<String, i64>; NUM_FIELDS] =
+            std::array::from_fn(|_| BTreeMap::new());
+        let mut axis_blocs_set: [HashSet<EpistemicBloc>; NUM_FIELDS] =
+            std::array::from_fn(|_| HashSet::new());
 
-        // 5a. Eject Byzantine outliers against initial robust center before scoring fidelity.
+        for &i in &surviving {
+            let a = evaluated[i].projection.primary_field().index();
+            axis_surviving[a].push(i);
+            let w_i = evaluated[i].effective_weight_q14.max(0) as i64;
+            let entry = axis_hosts_map[a]
+                .entry(evaluated[i].host.clone())
+                .or_insert(0);
+            if w_i > *entry {
+                *entry = w_i;
+            }
+            axis_blocs_set[a].insert(evaluated[i].bloc);
+        }
+
+        let mut axis_host_count = [0usize; NUM_FIELDS];
+        let mut axis_bloc_count = [0usize; NUM_FIELDS];
+        let mut axis_host_weight = [0i64; NUM_FIELDS];
+        let mut total_host_weight = 0i64;
+        let mut dom_axis = 0usize;
+        for a in 0..NUM_FIELDS {
+            axis_host_count[a] = axis_hosts_map[a].len();
+            axis_bloc_count[a] = axis_blocs_set[a].len();
+            axis_host_weight[a] = axis_hosts_map[a].values().sum();
+            total_host_weight += axis_host_weight[a];
+            if axis_host_weight[a] > axis_host_weight[dom_axis] {
+                dom_axis = a;
+            }
+        }
+
+        let single_topic_consensus = total_host_weight > 0
+            && axis_bloc_count[dom_axis] >= 3
+            && axis_host_count[dom_axis] >= 3
+            && axis_host_weight[dom_axis] * 100 >= total_host_weight * 55;
+
+        let (center_proj, center_shock) = compute_weighted_center(&evaluated, &surviving);
+        let mut axis_centers = [(FieldProjection::uniform(), 0i16); NUM_FIELDS];
+        for a in 0..NUM_FIELDS {
+            if !axis_surviving[a].is_empty() {
+                axis_centers[a] = compute_weighted_center(&evaluated, &axis_surviving[a]);
+            }
+        }
+
+        // 5a. Eject Byzantine outliers against initial robust center (global in single-topic mode,
+        //     strictly per-axis in multi-axis planetary ticks).
         let mut final_accepted: Vec<usize> = Vec::with_capacity(surviving.len());
         let mut now_max_epoch = 0u64;
         for rc in raw_claims {
@@ -705,15 +837,34 @@ impl TruthLedger {
         }
 
         for &i in &surviving {
-            let l1 = evaluated[i].projection.l1_distance_q14(&center_proj);
+            let a = evaluated[i].projection.primary_field().index();
             let shock_i = evaluated[i].quant.signed_shock_q14;
-            let opposite_sign = (center_shock > 2_048 && shock_i < -2_048)
-                || (center_shock < -2_048 && shock_i > 2_048);
+            let is_physical = self
+                .sources
+                .get(&evaluated[i].source_id)
+                .is_some_and(|s| s.tier == SourceTier::TelemetryPhysical);
 
-            let is_outlier = surviving.len() >= 3
-                && (l1 >= BYZANTINE_OUTLIER_L1_Q14
+            let is_outlier = if single_topic_consensus {
+                let l1 = evaluated[i].projection.l1_distance_q14(&center_proj);
+                let opposite_sign = (center_shock > 2_048 && shock_i < -2_048)
+                    || (center_shock < -2_048 && shock_i > 2_048);
+                let cross_axis_phys_exempt = is_physical && a != dom_axis;
+                surviving.len() >= 3
+                    && !cross_axis_phys_exempt
+                    && (l1 >= BYZANTINE_OUTLIER_L1_Q14
+                        || opposite_sign
+                        || (evaluated[i].density.flagged_propaganda && l1 >= 5_734))
+            } else if axis_host_count[a] >= 3 {
+                let (ref ap, ashock) = axis_centers[a];
+                let l1 = evaluated[i].projection.l1_distance_q14(ap);
+                let opposite_sign =
+                    (ashock > 2_048 && shock_i < -2_048) || (ashock < -2_048 && shock_i > 2_048);
+                l1 >= BYZANTINE_OUTLIER_L1_Q14
                     || opposite_sign
-                    || (evaluated[i].density.flagged_propaganda && l1 >= 5_734));
+                    || (evaluated[i].density.flagged_propaganda && l1 >= 5_734)
+            } else {
+                false
+            };
 
             if is_outlier {
                 evaluated[i].disposition = ClaimDisposition::RejectedByzantineOutlier;
@@ -724,8 +875,8 @@ impl TruthLedger {
             }
         }
 
-        // 5b. Recompute clean post-ejection consensus so Byzantine cartels cannot
-        //     self-inflate their own fidelity scores against the pre-filter center.
+        // 5b. Recompute clean post-ejection consensus (global + per-axis) so Byzantine cartels
+        //     cannot self-inflate their own fidelity scores against the pre-filter center.
         let clean_indices = if final_accepted.is_empty() {
             &surviving
         } else {
@@ -734,15 +885,49 @@ impl TruthLedger {
         let (consensus_projection, consensus_shock_q14) =
             compute_weighted_center(&evaluated, clean_indices);
 
+        let mut axis_clean_centers = [(FieldProjection::uniform(), 0i16); NUM_FIELDS];
+        if !single_topic_consensus {
+            let mut axis_clean_idx: [Vec<usize>; NUM_FIELDS] = std::array::from_fn(|_| Vec::new());
+            for &i in clean_indices {
+                axis_clean_idx[evaluated[i].projection.primary_field().index()].push(i);
+            }
+            for a in 0..NUM_FIELDS {
+                let src_idx = if axis_clean_idx[a].is_empty() {
+                    &axis_surviving[a]
+                } else {
+                    &axis_clean_idx[a]
+                };
+                if !src_idx.is_empty() {
+                    axis_clean_centers[a] = compute_weighted_center(&evaluated, src_idx);
+                }
+            }
+        }
+
         // 5c. Score fidelity, signed bias, Ville Q40 martingales, and host quarantines
-        //     strictly against the clean post-ejection consensus.
+        //     strictly within a valid corroborated comparison set (never cross-axis in multi-axis ticks).
         for &i in &surviving {
-            let l1_clean = evaluated[i]
-                .projection
-                .l1_distance_q14(&consensus_projection);
+            let a = evaluated[i].projection.primary_field().index();
             let shock_i = evaluated[i].quant.signed_shock_q14;
-            let opposite_clean = (consensus_shock_q14 > 2_048 && shock_i < -2_048)
-                || (consensus_shock_q14 < -2_048 && shock_i > 2_048);
+            let is_physical = self
+                .sources
+                .get(&evaluated[i].source_id)
+                .is_some_and(|s| s.tier == SourceTier::TelemetryPhysical);
+
+            let (ref_proj, ref_shock, can_score_ville) = if single_topic_consensus {
+                let exempt = is_physical && a != dom_axis;
+                (
+                    consensus_projection,
+                    consensus_shock_q14,
+                    surviving.len() >= 2 && !exempt,
+                )
+            } else {
+                let (ap, ashock) = axis_clean_centers[a];
+                (ap, ashock, axis_host_count[a] >= 2)
+            };
+
+            let l1_clean = evaluated[i].projection.l1_distance_q14(&ref_proj);
+            let opposite_clean =
+                (ref_shock > 2_048 && shock_i < -2_048) || (ref_shock < -2_048 && shock_i > 2_048);
 
             let mut fidelity_q14 = (Q14_ONE - l1_clean).clamp(0, Q14_ONE) as i16;
             if opposite_clean {
@@ -753,11 +938,11 @@ impl TruthLedger {
             }
 
             if let Some(rep) = self.sources.get_mut(&evaluated[i].source_id) {
-                let err = (shock_i as i32 - consensus_shock_q14 as i32)
-                    .clamp(-Q14_ONE_I16 as i32, Q14_ONE_I16 as i32)
-                    as i16;
-                rep.observe_signed_bias(err);
-                if surviving.len() >= 2 {
+                if can_score_ville {
+                    let err = (shock_i as i32 - ref_shock as i32)
+                        .clamp(-Q14_ONE_I16 as i32, Q14_ONE_I16 as i32)
+                        as i16;
+                    rep.observe_signed_bias(err);
                     rep.observe_fidelity(fidelity_q14, now_max_epoch);
                     if rep.status.is_blocked() {
                         self.quarantined_hosts.insert(rep.host.clone());
@@ -1007,6 +1192,7 @@ impl TruthLedger {
         Some(Self {
             sources,
             quarantined_hosts,
+            channel_priors: BTreeMap::new(),
         })
     }
 
@@ -1032,7 +1218,7 @@ fn compute_weighted_center(
         for f in 0..NUM_FIELDS {
             axis_acc[f] += (evaluated[i].projection.weights_q14[f] as i64) * w;
         }
-        if evaluated[i].quant.max_severity_q14 > 0 {
+        if evaluated[i].quant.signed_shock_q14 != 0 {
             shock_num += (evaluated[i].quant.signed_shock_q14 as i64) * w;
             shock_den += w;
         }
@@ -1550,6 +1736,432 @@ mod tests {
         assert_eq!(
             res.claims[5].projection.primary_field(),
             FieldId::EconomyMonetary
+        );
+    }
+
+    #[test]
+    fn test_uniform_projection_never_leaks_to_geo_and_resolves_physical_units() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let mut pipe = crate::ingest::IngestPipeline::new();
+
+        let batch = vec![
+            // Bare percentage with zero ontology match: must NOT tie-break onto GEO nor turn crimson.
+            mk_claim(
+                "fiscal_wire",
+                "wire.example.org",
+                SourceTier::WireAgency,
+                EpistemicBloc::IndependentWire,
+                1_760_000_200,
+                "Centre GST collections jump 27% to Rs 2.5 lakh crore in FY27",
+            ),
+            // Physical C_LEO unit resolves directly onto AiSpace with relief polarity (-1).
+            mk_claim(
+                "orbital_phys",
+                "launch.example.org",
+                SourceTier::TelemetryPhysical,
+                EpistemicBloc::MultilateralScientific,
+                1_760_000_200,
+                "Reusable heavy booster cuts LEO payload cost to $140/kg",
+            ),
+        ];
+
+        let res = pipe.process_batch(&seed, &batch);
+        assert_eq!(
+            res.claims[0].disposition,
+            ClaimDisposition::RejectedOutOfDomain,
+            "uniform lexical projection with bare % must never leak onto GEO"
+        );
+        assert_eq!(res.claims[0].quant.signed_shock_q14, 0);
+        assert_eq!(res.claims[1].disposition, ClaimDisposition::Accepted);
+        assert_eq!(res.claims[1].projection.primary_field(), FieldId::AiSpace);
+        assert!(res.claims[1].quant.signed_shock_q14 < 0);
+    }
+
+    #[test]
+    fn test_multi_axis_planetary_tick_never_false_byzantines_or_quarantines_orthogonal_agencies() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let mut pipe = crate::ingest::IngestPipeline::new();
+
+        for step in 0..5u64 {
+            let epoch = 1_760_100_000 + step * 60;
+            let batch = vec![
+                mk_claim(
+                    "noaa_co2",
+                    "gml.noaa.gov",
+                    SourceTier::TelemetryPhysical,
+                    EpistemicBloc::MultilateralScientific,
+                    epoch,
+                    "NOAA Mauna Loa atmospheric climate carbon emissions concentration rises",
+                ),
+                mk_claim(
+                    "ll2_launch",
+                    "ll.thespacedevs.com",
+                    SourceTier::TelemetryPhysical,
+                    EpistemicBloc::MultilateralScientific,
+                    epoch,
+                    "Global orbital launch telemetry rocket payload spaceflight LEO cadence",
+                ),
+                mk_claim(
+                    "ioda_bgp",
+                    "api.ioda.inetintel.cc.gatech.edu",
+                    SourceTier::TelemetryPhysical,
+                    EpistemicBloc::MultilateralScientific,
+                    epoch,
+                    "IODA internet BGP outage critical telecommunications connectivity alert",
+                ),
+                mk_claim(
+                    "bis_cb",
+                    "bis.org",
+                    SourceTier::OfficialInstitutional,
+                    EpistemicBloc::MultilateralScientific,
+                    epoch,
+                    "Central bank monetary policy interest rate inflation liquidity framework",
+                ),
+                mk_claim(
+                    "iaea_nrg",
+                    "iaea.org",
+                    SourceTier::OfficialInstitutional,
+                    EpistemicBloc::MultilateralScientific,
+                    epoch,
+                    "Nuclear reactor grid electricity uranium enrichment safety review",
+                ),
+                mk_claim(
+                    "who_bio",
+                    "who.int",
+                    SourceTier::OfficialInstitutional,
+                    EpistemicBloc::MultilateralScientific,
+                    epoch,
+                    "Epidemic pathogen outbreak pandemic surveillance vaccine hospital alert",
+                ),
+                mk_claim(
+                    "gcaptain_cnf",
+                    "gcaptain.com",
+                    SourceTier::WireAgency,
+                    EpistemicBloc::IndependentWire,
+                    epoch,
+                    "Maritime tanker struck by missile drone blockade in naval chokepoint",
+                ),
+                mk_claim(
+                    "wto_geo",
+                    "wto.org",
+                    SourceTier::OfficialInstitutional,
+                    EpistemicBloc::MultilateralScientific,
+                    epoch,
+                    "Multilateral trade tariff treaty alliance diplomacy sanctions summit",
+                ),
+            ];
+            let res = pipe.process_batch(&seed, &batch);
+            assert_eq!(
+                res.rejected_byzantine_count, 0,
+                "tick {step}: orthogonal planetary agencies must never be rejected Byzantine"
+            );
+            assert_eq!(
+                res.accepted_count, 8,
+                "tick {step}: all 8 orthogonal S-Tier claims must be accepted"
+            );
+        }
+        assert_eq!(
+            pipe.ledger.quarantined_host_count(),
+            0,
+            "honest orthogonal planetary hosts must never be Ville-quarantined"
+        );
+    }
+
+    #[test]
+    fn test_same_host_boilerplate_burst_collapses_via_su2_anti_sybil() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let mut pipe = crate::ingest::IngestPipeline::new();
+        let epoch = 1_760_200_000;
+
+        let batch = vec![
+            mk_claim(
+                "cisa_kev",
+                "cisa.gov",
+                SourceTier::TelemetryPhysical,
+                EpistemicBloc::NorthAtlantic,
+                epoch,
+                "CISA Adds Two Known Exploited Vulnerabilities to Catalog based on active malware exploit evidence CVE-2026-1001",
+            ),
+            mk_claim(
+                "cisa_kev",
+                "cisa.gov",
+                SourceTier::TelemetryPhysical,
+                EpistemicBloc::NorthAtlantic,
+                epoch,
+                "CISA Adds Three Known Exploited Vulnerabilities to Catalog based on active malware exploit evidence CVE-2026-1002",
+            ),
+            mk_claim(
+                "cisa_kev",
+                "cisa.gov",
+                SourceTier::TelemetryPhysical,
+                EpistemicBloc::NorthAtlantic,
+                epoch,
+                "CISA Adds Four Known Exploited Vulnerabilities to Catalog based on active malware exploit evidence CVE-2026-1003",
+            ),
+            mk_claim(
+                "cisa_kev",
+                "cisa.gov",
+                SourceTier::TelemetryPhysical,
+                EpistemicBloc::NorthAtlantic,
+                epoch,
+                "CISA Adds Six Known Exploited Vulnerabilities to Catalog based on active malware exploit evidence CVE-2026-1004",
+            ),
+        ];
+
+        let res = pipe.process_batch(&seed, &batch);
+        let kept_primary = res
+            .claims
+            .iter()
+            .filter(|c| c.disposition == ClaimDisposition::Accepted)
+            .count();
+        assert_eq!(
+            kept_primary, 1,
+            "same-host boilerplate burst must collapse to 1 canonical Accepted claim"
+        );
+        assert_eq!(
+            res.sybil_collapsed_count, 3,
+            "3 boilerplate duplicates must be Sybil-collapsed"
+        );
+    }
+
+    #[test]
+    fn test_civilizational_dip_edl_filters_sub_macro_tragedies_and_institutional_pr() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let mut pipe = crate::ingest::IngestPipeline::new();
+        let epoch = 1_760_300_000;
+
+        let batch = vec![
+            mk_claim(
+                "un_africa",
+                "news.un.org",
+                SourceTier::OfficialInstitutional,
+                EpistemicBloc::GlobalSouthMenaLatamAfrica,
+                epoch,
+                "New West Africa sea tragedy believed to leave more than 100 dead after boat capsized",
+            ),
+            mk_claim(
+                "iaea_pr",
+                "iaea.org",
+                SourceTier::OfficialInstitutional,
+                EpistemicBloc::MultilateralScientific,
+                epoch,
+                "IAEA Visitor Centre Launches Pilot Programme for High Schools",
+            ),
+            mk_claim(
+                "asean_pr",
+                "asean.org",
+                SourceTier::OfficialInstitutional,
+                EpistemicBloc::AsiaPacific,
+                epoch,
+                "Secretary-General of ASEAN Attends Luncheon Hosted by Foreign Minister",
+            ),
+            mk_claim(
+                "gdacs_green",
+                "gdacs.org",
+                SourceTier::OfficialInstitutional,
+                EpistemicBloc::MultilateralScientific,
+                epoch,
+                "Green earthquake (Magnitude 5.7M, Depth:18km) in Rat Islands",
+            ),
+            mk_claim(
+                "un_americas",
+                "news.un.org",
+                SourceTier::OfficialInstitutional,
+                EpistemicBloc::GlobalSouthMenaLatamAfrica,
+                epoch,
+                "Record 1.5 million displaced in Haiti, UN migration agency reports",
+            ),
+            mk_claim(
+                "fao_famine",
+                "fao.org",
+                SourceTier::OfficialInstitutional,
+                EpistemicBloc::MultilateralScientific,
+                epoch,
+                "El Nino adds new hunger hotspots as conflict continues to drive risk of famine",
+            ),
+        ];
+
+        let res = pipe.process_batch(&seed, &batch);
+        for i in 0..4 {
+            assert_eq!(
+                res.claims[i].disposition,
+                ClaimDisposition::RejectedOutOfDomain,
+                "non-civilizational item {i} must be rejected OOD, got {:?}",
+                res.claims[i].disposition
+            );
+        }
+        assert_eq!(res.claims[4].disposition, ClaimDisposition::Accepted);
+        assert!(res.claims[4].quant.signed_shock_q14 >= 10_000);
+        assert_eq!(res.claims[5].disposition, ClaimDisposition::Accepted);
+    }
+
+    #[test]
+    fn test_bayesian_channel_prior_breaks_ties_without_fabricating_zero_mass() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let mut pipe = crate::ingest::IngestPipeline::new();
+        pipe.ledger
+            .set_channel_prior("bis_central_banks", FieldId::EconomyMonetary);
+
+        let batch = vec![
+            RawClaim {
+                source_id: "bis_central_banks".into(),
+                host: "bis.org".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::MultilateralScientific,
+                timestamp_epoch: 1_760_000_500,
+                text: "Central bank payment liquidity launch ceremony in Rome".into(),
+            },
+            RawClaim {
+                source_id: "bis_central_banks".into(),
+                host: "bis.org".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::MultilateralScientific,
+                timestamp_epoch: 1_760_000_500,
+                text: "Severe drought and famine devastate regional maize harvest".into(),
+            },
+        ];
+
+        let res = pipe.process_batch(&seed, &batch);
+        assert_eq!(res.claims[0].disposition, ClaimDisposition::Accepted);
+        assert_eq!(
+            res.claims[0].projection.primary_field(),
+            FieldId::EconomyMonetary,
+            "Bayesian 3/2 channel prior must resolve 1-vs-1 central bank launch tie onto ECO"
+        );
+        assert_eq!(res.claims[1].disposition, ClaimDisposition::Accepted);
+        assert_eq!(
+            res.claims[1].projection.primary_field(),
+            FieldId::ClimateWaterFood,
+            "zero ECO lexical evidence must never be fabricated into ECO"
+        );
+    }
+
+    #[test]
+    fn test_dedicated_domain_hit_recovers_single_mechanism_without_fabricating_noise() {
+        let seed = RadiantSeed::from_canonical_mechanisms(1_760_000_000);
+        let single_mech_text = "Uncrewed spacecraft departed ISS Tuesday evening after completing routine checklists across several quiet hours before midnight arrival today";
+        let low_density_text = "Brief Tuesday spacecraft note";
+        let zero_mech_text = "%AutoEntityLabel: 7b1e4c9a% routine page catalog entry updated across several general directory listings during quiet weekday evening window today";
+
+        // 1. Dedicated agency matching its nominal axis with 1 mechanism & >= 25% density -> Accepted.
+        let mut pipe_match = crate::ingest::IngestPipeline::new();
+        pipe_match
+            .ledger
+            .set_channel_prior("nasa_spaceflight", FieldId::AiSpace);
+        let res_match = pipe_match.process_batch(
+            &seed,
+            &[RawClaim {
+                source_id: "nasa_spaceflight".into(),
+                host: "nasa.gov".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::MultilateralScientific,
+                timestamp_epoch: 1_760_000_600,
+                text: single_mech_text.into(),
+            }],
+        );
+        assert_eq!(
+            seed.activate_nodes(&res_match.claims[0].cleaned_text).len(),
+            1,
+            "test fixture must isolate exactly one canonical mechanism"
+        );
+        assert_eq!(res_match.claims[0].quant.signed_shock_q14, 0);
+        assert!(res_match.claims[0].density.density_q14 >= 4_096);
+        assert_eq!(res_match.claims[0].disposition, ClaimDisposition::Accepted);
+        assert_eq!(
+            res_match.claims[0].projection.primary_field(),
+            FieldId::AiSpace
+        );
+
+        // 2. Identical single-mechanism text on a multi-domain wire (no channel prior) -> Rejected OOD.
+        let mut pipe_wire = crate::ingest::IngestPipeline::new();
+        let res_wire = pipe_wire.process_batch(
+            &seed,
+            &[RawClaim {
+                source_id: "global_wire".into(),
+                host: "wire.example.org".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::MultilateralScientific,
+                timestamp_epoch: 1_760_000_600,
+                text: single_mech_text.into(),
+            }],
+        );
+        assert_eq!(
+            res_wire.claims[0].disposition,
+            ClaimDisposition::RejectedOutOfDomain,
+            "multi-domain wire without channel prior must still require >= 2 mechanisms"
+        );
+
+        // 3. Cross-axis dedicated agency (ENG prior != AIS signal) -> Rejected OOD.
+        let mut pipe_cross = crate::ingest::IngestPipeline::new();
+        pipe_cross
+            .ledger
+            .set_channel_prior("iaea_nuclear", FieldId::EnergyMaterials);
+        let res_cross = pipe_cross.process_batch(
+            &seed,
+            &[RawClaim {
+                source_id: "iaea_nuclear".into(),
+                host: "iaea.org".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::MultilateralScientific,
+                timestamp_epoch: 1_760_000_600,
+                text: single_mech_text.into(),
+            }],
+        );
+        assert_eq!(
+            res_cross.claims[0].disposition,
+            ClaimDisposition::RejectedOutOfDomain,
+            "cross-axis single-mechanism misfire on a dedicated agency must be rejected"
+        );
+
+        // 4. Dedicated agency with matching axis but < 25% factual density -> Rejected OOD.
+        let mut pipe_sparse = crate::ingest::IngestPipeline::new();
+        pipe_sparse
+            .ledger
+            .set_channel_prior("nasa_spaceflight", FieldId::AiSpace);
+        let res_sparse = pipe_sparse.process_batch(
+            &seed,
+            &[RawClaim {
+                source_id: "nasa_spaceflight".into(),
+                host: "nasa.gov".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::MultilateralScientific,
+                timestamp_epoch: 1_760_000_600,
+                text: low_density_text.into(),
+            }],
+        );
+        assert!(res_sparse.claims[0].density.density_q14 < 4_096);
+        assert_eq!(
+            res_sparse.claims[0].disposition,
+            ClaimDisposition::RejectedOutOfDomain,
+            "low-density single-mechanism blurb must be rejected even on a dedicated agency"
+        );
+
+        // 5. Dedicated agency with zero mechanisms (nodes == 0) despite high density -> Rejected OOD.
+        let mut pipe_zero = crate::ingest::IngestPipeline::new();
+        pipe_zero.ledger.set_channel_prior(
+            "idea_electoral_legitimacy",
+            FieldId::InfoNarrativeLegitimacy,
+        );
+        let res_zero = pipe_zero.process_batch(
+            &seed,
+            &[RawClaim {
+                source_id: "idea_electoral_legitimacy".into(),
+                host: "idea.int".into(),
+                tier: SourceTier::OfficialInstitutional,
+                bloc: EpistemicBloc::MultilateralScientific,
+                timestamp_epoch: 1_760_000_600,
+                text: zero_mech_text.into(),
+            }],
+        );
+        assert_eq!(
+            seed.activate_nodes(&res_zero.claims[0].cleaned_text).len(),
+            0
+        );
+        assert!(res_zero.claims[0].density.density_q14 >= 4_096);
+        assert_eq!(
+            res_zero.claims[0].disposition,
+            ClaimDisposition::RejectedOutOfDomain,
+            "zero-mechanism agency noise must never be fabricated into an accepted claim"
         );
     }
 }

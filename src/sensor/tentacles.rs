@@ -40,7 +40,7 @@ use crate::sensor::bfp::{LinkState, SensorLivenessState, probe_local_link_state}
 // =========================================================================
 
 /// Maximum HTTP response body size (`512 KiB`) preventing OOM from hostile/corrupted servers.
-pub const MAX_FEED_BODY_BYTES: u64 = 512 * 1024;
+pub const MAX_FEED_BODY_BYTES: u64 = 2_560 * 1024;
 
 /// Bounded `BLAKE3`-128 anti-replay deduplication ring capacity.
 pub const DEDUP_RING_CAP: usize = 2_048;
@@ -210,6 +210,35 @@ fn spec(
 
 /// Returns the canonical 56 scientifically audited, zero-API-key planetary feeds spanning all 8
 /// `FieldId` axes (`>= 5` feeds/axis) and all 6 `EpistemicBloc`s (`> 70%` multilateral/non-Western).
+impl SentinelFeedSpec {
+    /// Returns `true` for domain-dedicated single-axis institutional/telemetry sensors that
+    /// warrant a mild multiplicative Bayesian channel prior (`3/2` strictly when `w[f0] > 0`),
+    /// and `false` (flat uniform prior) for multi-domain wires and multilateral news desks.
+    pub fn is_domain_dedicated(&self) -> bool {
+        !matches!(
+            self.id.as_str(),
+            "un_peace_security"
+                | "un_news_africa"
+                | "un_news_mena"
+                | "un_news_americas"
+                | "asean_secretariat"
+                | "wto_global_trade"
+                | "reliefweb_disasters"
+                | "statutory_world_wire"
+                | "nhk_world_japan"
+                | "al_jazeera_global"
+                | "fulcrum_iseas_asia"
+                | "carbonbrief_energy"
+                | "frontier_ai_chips_wire"
+                | "atomic_bulletin"
+                | "crisisgroup_conflict"
+                | "sipri_deterrence"
+                | "icrc_humanitarian"
+                | "globalvoices_civic_media"
+        )
+    }
+}
+
 pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
     use EpistemicBloc::*;
     use FeedFormat::*;
@@ -218,7 +247,7 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
 
     vec![
         // =================================================================
-        // 1. CLIMATE, BIOSPHERE, WATER & FOOD (`CLM` — 8 feeds)
+        // 1. CLIMATE, BIOSPHERE, WATER & FOOD (`CLM` — 7 S-Tier feeds)
         // =================================================================
         spec(
             "noaa_gml_co2",
@@ -239,19 +268,6 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             &["https://ds.data.jma.go.jp/tcc/tcc/products/gwp/temp/list/csv/mon_wld.csv"],
             3_600,
             0,
-        ),
-        spec(
-            "nasa_eonet_hazards",
-            ClimateWaterFood,
-            TelemetryPhysical,
-            MultilateralScientific,
-            NasaEonetJson,
-            &[
-                "https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=12&days=5",
-                "https://earthobservatory.nasa.gov/feeds/natural-hazards.rss",
-            ],
-            900,
-            LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
             "usgs_earthquakes",
@@ -316,7 +332,7 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         // =================================================================
-        // 2. FRONTIER AI, COMPUTE & SPACEFLIGHT (`AIS` — 7 feeds, incl. C_LEO cadence)
+        // 2. AI, SPACE & AUTONOMOUS CYBER (`AIS` — 7 S-Tier feeds, Nodes 40..49)
         // =================================================================
         spec(
             "ll2_orbital_launches",
@@ -347,55 +363,67 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             TelemetryPhysical,
             MultilateralScientific,
             NoaaSwpcJson,
-            &[
-                "https://services.swpc.noaa.gov/products/alerts.json",
-                "https://www.spaceweather.gc.ca/rss-en.php",
-            ],
+            &["https://services.swpc.noaa.gov/products/alerts.json"],
             600,
             FAST_TELEMETRY_MAX_AGE_SECS,
         ),
         spec(
-            "esa_space_topnews",
+            "spaceflight_orbital_wire",
             AiSpace,
-            OfficialInstitutional,
+            WireAgency,
             NorthAtlantic,
             RssOrAtomXml,
-            &["https://www.esa.int/rssfeed/TopNews"],
-            1_800,
+            &[
+                "https://spaceflightnow.com/feed/",
+                "https://spacenews.com/feed/",
+                "https://www.nasaspaceflight.com/feed/",
+                "https://www.esa.int/rssfeed/TopNews",
+            ],
+            1_200,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "nasa_news_releases",
+            "frontier_ai_chips_wire",
             AiSpace,
-            OfficialInstitutional,
-            NorthAtlantic,
+            WireAgency,
+            IndependentWire,
             RssOrAtomXml,
-            &["https://www.nasa.gov/news-release/feed/"],
-            1_800,
+            &[
+                "https://feeds.arstechnica.com/arstechnica/science",
+                "https://semiengineering.com/feed/",
+                "https://cset.georgetown.edu/feed/",
+                "https://epochai.substack.com/feed",
+            ],
+            1_200,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "nist_ai_standards",
-            AiSpace,
-            OfficialInstitutional,
-            NorthAtlantic,
-            RssOrAtomXml,
-            &["https://www.nist.gov/news-events/news/rss.xml"],
-            1_800,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
-        spec(
-            "spaceweather_canada",
+            "cisa_kev_cyber",
             AiSpace,
             TelemetryPhysical,
             NorthAtlantic,
+            CisaKevJson,
+            &[
+                "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+            ],
+            1_800,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "govcert_hk_cyber",
+            AiSpace,
+            OfficialInstitutional,
+            EurasiaBrics,
             RssOrAtomXml,
-            &["https://www.spaceweather.gc.ca/rss-en.php"],
-            900,
-            FAST_TELEMETRY_MAX_AGE_SECS,
+            &[
+                "https://www.govcert.gov.hk/en/rss_security_alerts.xml",
+                "https://www.jpcert.or.jp/english/rss/jpcert-en.rdf",
+            ],
+            1_800,
+            LIVE_ITEM_MAX_AGE_SECS,
         ),
         // =================================================================
-        // 3. ECONOMY, CAPITAL & MONETARY PLUMBING (`ECO` — 9 multi-bloc feeds)
+        // 3. MACROECONOMY & MONETARY STABILITY (`FIN` — 7 S-Tier feeds)
         // =================================================================
         spec(
             "bis_central_banks",
@@ -416,22 +444,7 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             TelemetryPhysical,
             NorthAtlantic,
             EcbEurofxXml,
-            &[
-                "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
-                "https://www.ecb.europa.eu/rss/press.html",
-            ],
-            3_600,
-            0,
-        ),
-        spec(
-            "us_treasury_debt",
-            EconomyMonetary,
-            TelemetryPhysical,
-            NorthAtlantic,
-            TreasuryDebtJson,
-            &[
-                "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date&page[size]=3",
-            ],
+            &["https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"],
             3_600,
             0,
         ),
@@ -444,6 +457,7 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             &[
                 "https://www.federalreserve.gov/feeds/press_all.xml",
                 "https://www.federalreserve.gov/feeds/h41.xml",
+                "https://www.bankofengland.co.uk/rss/news",
             ],
             1_800,
             LIVE_ITEM_MAX_AGE_SECS,
@@ -469,6 +483,16 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
+            "cbr_russia_policy",
+            EconomyMonetary,
+            OfficialInstitutional,
+            EurasiaBrics,
+            RssOrAtomXml,
+            &["https://www.cbr.ru/rss/EngRssNews"],
+            1_800,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
             "bcb_brazil_selic",
             EconomyMonetary,
             TelemetryPhysical,
@@ -481,65 +505,39 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             3_600,
             0,
         ),
-        spec(
-            "rba_australia_policy",
-            EconomyMonetary,
-            OfficialInstitutional,
-            AsiaPacific,
-            RssOrAtomXml,
-            &[
-                "https://www.rba.gov.au/rss/rss-cb-media-releases.xml",
-                "https://www.bankofengland.co.uk/rss/news",
-            ],
-            1_800,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
-        spec(
-            "wto_global_trade",
-            EconomyMonetary,
-            OfficialInstitutional,
-            MultilateralScientific,
-            RssOrAtomXml,
-            &["https://www.wto.org/library/rss/latest_news_e.xml"],
-            1_800,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
         // =================================================================
-        // 4. ENERGY FLUX, EXERGY & CRITICAL MATERIALS (`ENG` — 5 feeds)
+        // 4. ENERGY, NUCLEAR & CRITICAL MATERIALS (`NRG` — 7 S-Tier feeds)
         // =================================================================
         spec(
-            "iaea_nuclear_safety",
+            "iaea_nuclear_topnews",
             EnergyMaterials,
             OfficialInstitutional,
             MultilateralScientific,
             RssOrAtomXml,
-            &[
-                "https://www.iaea.org/feeds/pressreleases",
-                "https://www.iaea.org/feeds/topnews",
-            ],
+            &["https://www.iaea.org/feeds/topnews"],
             1_800,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "iea_global_energy",
+            "wnn_nuclear_energy",
             EnergyMaterials,
-            OfficialInstitutional,
+            WireAgency,
             MultilateralScientific,
             RssOrAtomXml,
-            &[
-                "https://www.eia.gov/rss/press_rss.xml",
-                "https://www.powermag.com/feed/",
-            ],
+            &["https://www.world-nuclear-news.org/rss"],
             1_800,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "eia_today_energy",
+            "eia_press_energy",
             EnergyMaterials,
             OfficialInstitutional,
             NorthAtlantic,
             RssOrAtomXml,
-            &["https://www.eia.gov/rss/todayinenergy.xml"],
+            &[
+                "https://www.eia.gov/rss/press_rss.xml",
+                "https://www.eia.gov/rss/todayinenergy.xml",
+            ],
             1_800,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
@@ -554,17 +552,37 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "thehindu_economy_energy",
+            "repec_nep_energy",
             EnergyMaterials,
-            RegionalPress,
-            EurasiaBrics,
+            OfficialInstitutional,
+            MultilateralScientific,
             RssOrAtomXml,
-            &["https://www.thehindu.com/business/Economy/feeder/default.rss"],
-            1_200,
+            &["https://nep.repec.org/rss/nep-ene.rss.xml"],
+            3_600,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "carbonbrief_energy",
+            EnergyMaterials,
+            WireAgency,
+            IndependentWire,
+            RssOrAtomXml,
+            &["https://www.carbonbrief.org/feed/"],
+            3_600,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "arena_apac_energy",
+            EnergyMaterials,
+            OfficialInstitutional,
+            AsiaPacific,
+            RssOrAtomXml,
+            &["https://arena.gov.au/feed/"],
+            1_800,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         // =================================================================
-        // 5. DEMOGRAPHICS, LONGEVITY & BIO-HEALTH (`BIO` — 5 feeds)
+        // 5. DEMOGRAPHICS, BIOSECURITY & HEALTH (`HLT` — 7 S-Tier feeds)
         // =================================================================
         spec(
             "who_outbreak_news",
@@ -610,6 +628,16 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
+            "africa_cdc_bio",
+            DemographicsBioHealth,
+            OfficialInstitutional,
+            GlobalSouthMenaLatamAfrica,
+            RssOrAtomXml,
+            &["https://africacdc.org/feed/"],
+            1_800,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
             "reliefweb_disasters",
             DemographicsBioHealth,
             OfficialInstitutional,
@@ -619,8 +647,18 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             900,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
+        spec(
+            "un_news_africa",
+            DemographicsBioHealth,
+            OfficialInstitutional,
+            GlobalSouthMenaLatamAfrica,
+            RssOrAtomXml,
+            &["https://news.un.org/feed/subscribe/en/news/region/africa/feed/rss.xml"],
+            1_200,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
         // =================================================================
-        // 6. CONFLICT, DETERRENCE & CORRIDORS (`CNF` — 7 feeds)
+        // 6. CONFLICT, DETERRENCE & CORRIDORS (`CNF` — 7 S-Tier feeds)
         // =================================================================
         spec(
             "gpsjam_gnss_csv",
@@ -646,7 +684,7 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "sipri_arms_conflict",
+            "crisisgroup_conflict",
             ConflictCorridors,
             OfficialInstitutional,
             MultilateralScientific,
@@ -659,16 +697,22 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
+            "sipri_deterrence",
+            ConflictCorridors,
+            OfficialInstitutional,
+            MultilateralScientific,
+            RssOrAtomXml,
+            &["https://www.sipri.org/rss/combined.xml"],
+            3_600,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
             "atomic_bulletin",
             ConflictCorridors,
             WireAgency,
             IndependentWire,
             RssOrAtomXml,
-            &[
-                "https://www.armscontrol.org/rss.xml",
-                "https://warontherocks.com/feed/",
-                "https://thebulletin.org/feed/",
-            ],
+            &["https://warontherocks.com/feed/"],
             1_800,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
@@ -683,65 +727,80 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "uk_mod_defense",
+            "icrc_humanitarian",
             ConflictCorridors,
             OfficialInstitutional,
-            NorthAtlantic,
+            MultilateralScientific,
             RssOrAtomXml,
-            &["https://www.gov.uk/government/organisations/ministry-of-defence.atom"],
+            &["https://www.icrc.org/en/rss/news"],
             1_800,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
-        spec(
-            "middleeasteye_mena",
-            ConflictCorridors,
-            RegionalPress,
-            GlobalSouthMenaLatamAfrica,
-            RssOrAtomXml,
-            &[
-                "https://www.middleeasteye.net/rss",
-                "https://www.france24.com/en/middle-east/rss",
-            ],
-            1_200,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
         // =================================================================
-        // 7. GOVERNANCE, GEOPOLITICS & STATECRAFT (`GEO` — 10 multi-bloc feeds)
+        // 7. GEOPOLITICS, STATECRAFT & TRADE (`GEO` — 7 S-Tier feeds)
         // =================================================================
         spec(
-            "un_news_global",
+            "wto_global_trade",
             GeopoliticsStatecraft,
             OfficialInstitutional,
             MultilateralScientific,
             RssOrAtomXml,
+            &["https://www.wto.org/library/rss/latest_news_e.xml"],
+            1_800,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "statutory_world_wire",
+            GeopoliticsStatecraft,
+            WireAgency,
+            NorthAtlantic,
+            RssOrAtomXml,
             &[
-                "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
-                "https://news.un.org/feed/subscribe/en/news/region/global/feed/rss.xml",
+                "https://feeds.bbci.co.uk/news/world/rss.xml",
+                "https://rss.dw.com/xml/rss-en-world",
+                "https://feeds.npr.org/1004/rss.xml",
             ],
             900,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "eu_council_agenda",
+            "asean_secretariat",
             GeopoliticsStatecraft,
             OfficialInstitutional,
-            NorthAtlantic,
+            AsiaPacific,
             RssOrAtomXml,
-            &["https://register.consilium.europa.eu/register/en/rss/AGNDCONS.xml"],
+            &["https://asean.org/feed/"],
             1_800,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
-            "uk_fcdo_diplomacy",
+            "fulcrum_iseas_asia",
             GeopoliticsStatecraft,
             OfficialInstitutional,
-            NorthAtlantic,
+            AsiaPacific,
             RssOrAtomXml,
-            &[
-                "https://www.gov.uk/government/organisations/foreign-commonwealth-development-office.atom",
-                "https://api.io.canada.ca/io-server/gc/news/en/v2?sort=publishedDate&orderBy=desc&pick=20&format=atom",
-            ],
+            &["https://fulcrum.sg/feed/"],
             1_800,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "un_news_mena",
+            GeopoliticsStatecraft,
+            OfficialInstitutional,
+            GlobalSouthMenaLatamAfrica,
+            RssOrAtomXml,
+            &["https://news.un.org/feed/subscribe/en/news/region/middle-east/feed/rss.xml"],
+            1_200,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "un_news_americas",
+            GeopoliticsStatecraft,
+            OfficialInstitutional,
+            GlobalSouthMenaLatamAfrica,
+            RssOrAtomXml,
+            &["https://news.un.org/feed/subscribe/en/news/region/americas/feed/rss.xml"],
+            1_200,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
@@ -754,78 +813,8 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             900,
             LIVE_ITEM_MAX_AGE_SECS,
         ),
-        spec(
-            "cna_singapore_asia",
-            GeopoliticsStatecraft,
-            RegionalPress,
-            AsiaPacific,
-            RssOrAtomXml,
-            &[
-                "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511",
-                "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936",
-            ],
-            1_200,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
-        spec(
-            "thehindu_intl",
-            GeopoliticsStatecraft,
-            RegionalPress,
-            EurasiaBrics,
-            RssOrAtomXml,
-            &["https://www.thehindu.com/news/international/feeder/default.rss"],
-            1_200,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
-        spec(
-            "africanews_africa",
-            GeopoliticsStatecraft,
-            RegionalPress,
-            GlobalSouthMenaLatamAfrica,
-            RssOrAtomXml,
-            &[
-                "https://www.africanews.com/feed/rss?themes=news",
-                "https://www.africanews.com/feed/rss?themes=business",
-            ],
-            1_200,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
-        spec(
-            "mercopress_latam",
-            GeopoliticsStatecraft,
-            RegionalPress,
-            GlobalSouthMenaLatamAfrica,
-            RssOrAtomXml,
-            &["https://en.mercopress.com/rss/politics"],
-            1_200,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
-        spec(
-            "aljazeera_global",
-            GeopoliticsStatecraft,
-            WireAgency,
-            GlobalSouthMenaLatamAfrica,
-            RssOrAtomXml,
-            &["https://www.aljazeera.com/xml/rss/all.xml"],
-            900,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
-        spec(
-            "rnz_pacific_asia",
-            GeopoliticsStatecraft,
-            RegionalPress,
-            AsiaPacific,
-            RssOrAtomXml,
-            &[
-                "https://www.rnz.co.nz/rss/world.xml",
-                "https://www.abc.net.au/news/feed/51892/rss.xml",
-                "https://www.scmp.com/rss/91/feed",
-            ],
-            1_200,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
         // =================================================================
-        // 8. INFORMATION, NETWORK INFRASTRUCTURE & LEGITIMACY (`INF` — 5 feeds)
+        // 8. INFO, LEGITIMACY & EPISTEMIC INTEGRITY (`INF` — 7 S-Tier feeds, Nodes 70..79)
         // =================================================================
         spec(
             "ioda_internet_outages",
@@ -833,41 +822,11 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             TelemetryPhysical,
             MultilateralScientific,
             InfraBgpJson,
-            &["https://api.ioda.inetintel.cc.gatech.edu/v2/outages/alerts?limit=8"],
+            &[
+                "https://api.ioda.inetintel.cc.gatech.edu/v2/outages/alerts?from={FROM_24H}&until={NOW}&limit=8",
+            ],
             600,
             FAST_TELEMETRY_MAX_AGE_SECS,
-        ),
-        spec(
-            "ripe_ris_bgp",
-            InfoNarrativeLegitimacy,
-            TelemetryPhysical,
-            MultilateralScientific,
-            InfraBgpJson,
-            &["https://stat.ripe.net/data/bgp-updates/data.json?resource=AS3356"],
-            900,
-            FAST_TELEMETRY_MAX_AGE_SECS,
-        ),
-        spec(
-            "cisa_kev_cyber",
-            InfoNarrativeLegitimacy,
-            TelemetryPhysical,
-            NorthAtlantic,
-            CisaKevJson,
-            &[
-                "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
-            ],
-            1_800,
-            LIVE_ITEM_MAX_AGE_SECS,
-        ),
-        spec(
-            "cisa_advisories",
-            InfoNarrativeLegitimacy,
-            OfficialInstitutional,
-            NorthAtlantic,
-            RssOrAtomXml,
-            &["https://www.cisa.gov/cybersecurity-advisories/alerts.xml"],
-            1_200,
-            LIVE_ITEM_MAX_AGE_SECS,
         ),
         spec(
             "cloudflare_status",
@@ -878,6 +837,65 @@ pub fn default_sentinel_feeds() -> Vec<SentinelFeedSpec> {
             &["https://www.cloudflarestatus.com/history.atom"],
             600,
             FAST_TELEMETRY_MAX_AGE_SECS,
+        ),
+        spec(
+            "ooni_internet_censorship",
+            InfoNarrativeLegitimacy,
+            OfficialInstitutional,
+            MultilateralScientific,
+            RssOrAtomXml,
+            &[
+                "https://ooni.org/index.xml",
+                "https://www.accessnow.org/feed/",
+            ],
+            3_600,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "idea_electoral_legitimacy",
+            InfoNarrativeLegitimacy,
+            OfficialInstitutional,
+            MultilateralScientific,
+            RssOrAtomXml,
+            &[
+                "https://freedomhouse.org/rss.xml",
+                "https://www.idea.int/rss.xml",
+            ],
+            3_600,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "cpj_press_freedom",
+            InfoNarrativeLegitimacy,
+            OfficialInstitutional,
+            IndependentWire,
+            RssOrAtomXml,
+            &["https://cpj.org/feed/", "https://www.bellingcat.com/feed/"],
+            1_800,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "globalvoices_civic_media",
+            InfoNarrativeLegitimacy,
+            WireAgency,
+            GlobalSouthMenaLatamAfrica,
+            RssOrAtomXml,
+            &["https://globalvoices.org/feed/"],
+            1_800,
+            LIVE_ITEM_MAX_AGE_SECS,
+        ),
+        spec(
+            "retractionwatch_open_science",
+            InfoNarrativeLegitimacy,
+            WireAgency,
+            MultilateralScientific,
+            RssOrAtomXml,
+            &[
+                "https://retractionwatch.com/feed/",
+                "https://feeds.nature.com/nature/rss/current",
+            ],
+            3_600,
+            LIVE_ITEM_MAX_AGE_SECS,
         ),
     ]
 }
@@ -1297,6 +1315,28 @@ fn extract_json_string(chunk: &str, key: &str) -> Option<String> {
                             Some('"') => out.push('"'),
                             Some('\\') => out.push('\\'),
                             Some('/') => out.push('/'),
+                            Some('u') => {
+                                let mut hex = [0u8; 4];
+                                let mut ok = true;
+                                for slot in &mut hex {
+                                    match chars.next() {
+                                        Some(c) if c.is_ascii_hexdigit() => *slot = c as u8,
+                                        _ => {
+                                            ok = false;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if ok {
+                                    if let Ok(s) = std::str::from_utf8(&hex) {
+                                        if let Ok(code) = u32::from_str_radix(s, 16) {
+                                            if let Some(decoded) = char::from_u32(code) {
+                                                out.push(decoded);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Some(other) => out.push(other),
                             None => break,
                         }
@@ -1978,6 +2018,9 @@ fn parse_infra_bgp_json(spec: &SentinelFeedSpec, body: &str, now_utc: u64) -> Ve
                 .or_else(|| extract_json_string(chunk, "code"))
                 .unwrap_or_else(|| "regional network".to_string());
             let level = extract_json_string(chunk, "level").unwrap_or_else(|| "alert".to_string());
+            if level.eq_ignore_ascii_case("normal") {
+                continue;
+            }
             let ts = extract_json_number_str(chunk, "time")
                 .and_then(|t| t.parse::<u64>().ok())
                 .unwrap_or(now_utc);
@@ -2351,7 +2394,10 @@ impl SentinelSwarm {
         let mut claims = Vec::new();
 
         for idx in chosen {
-            let url = self.feeds[idx].current_url().to_string();
+            let url = self.feeds[idx]
+                .current_url()
+                .replace("{FROM_24H}", &now_utc.saturating_sub(86_400).to_string())
+                .replace("{NOW}", &now_utc.to_string());
             if url.is_empty() {
                 continue;
             }
@@ -2428,7 +2474,7 @@ impl SentinelSwarm {
                     let parsed = parse_polyglot_payload(&self.feeds[idx].spec, &body, now_utc);
                     let host = extract_host(&url).to_string();
                     for (text, ts) in parsed {
-                        if self.dedup.check_and_insert(&self.feeds[idx].spec.id, &text) {
+                        if self.dedup.check_and_insert(&host, &text) {
                             claims.push(RawClaim {
                                 source_id: self.feeds[idx].spec.id.clone(),
                                 host: host.clone(),
@@ -2582,11 +2628,21 @@ mod tests {
             }
         }
 
-        // Every one of the 8 civilizational axes MUST have >= 5 independent feeds.
+        // Strict 7x8 = 56 axis symmetry & zero generalist regional-press noise in canonical catalog.
+        assert_eq!(
+            feeds.len(),
+            56,
+            "canonical S-Tier catalog must have exact 7x8 = 56 feeds"
+        );
+        assert!(
+            feeds.iter().all(|f| f.tier != SourceTier::RegionalPress),
+            "canonical catalog must exclude generalist RegionalPress outlets"
+        );
         for field in FieldId::ALL {
-            assert!(
-                by_field[field.index()] >= 5,
-                "axis {:?} underrepresented: {}",
+            assert_eq!(
+                by_field[field.index()],
+                7,
+                "axis {:?} must hold exact 7 S-Tier feeds, got {}",
                 field,
                 by_field[field.index()]
             );
@@ -2964,6 +3020,15 @@ year,month,day,decimal,average,ndays,1 year ago,10 years ago,increase since 1800
             bloc_mask.count_ones(),
             6,
             "16-feed startup batch must span all 6 geopolitical blocs"
+        );
+    }
+
+    #[test]
+    fn test_extract_json_string_decodes_rfc8259_unicode_escapes() {
+        let raw = r#"{"title":"Japan\u0027s JMA \u2013 Cao B\u1eb1ng"}"#;
+        assert_eq!(
+            extract_json_string(raw, "title").as_deref(),
+            Some("Japan's JMA – Cao Bằng")
         );
     }
 }
