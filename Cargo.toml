@@ -5,6 +5,7 @@ edition = "2024"
 default-run = "the-radiant"
 authors = ["E. Martin (ENMEI [ CORP ])"]
 license = "AGPL-3.0-only"
+readme = "README.md"
 description = "Pure-integer deterministic planetary and multi-planetary dynamical observatory (zero GPU, zero LLM, zero runtime floats)"
 repository = "https://github.com/ENMEICORP/The-Radiant"
 homepage = "https://enmeicorp.pages.dev/"
