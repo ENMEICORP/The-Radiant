@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+title: "THE RADIANT (0.1.0 — Prime Radiant): A Pure-Integer Deterministic Planetary & Multi-Planetary Dynamical Observatory"
+message: "If you use this software, its mathematical formulations, or its benchmark suite in academic or applied work, please cite it using the metadata below."
+type: software
+version: "0.1.0"
+date-released: "2026-12-05"
+license: AGPL-3.0-only
+repository-code: "https://github.com/ENMEICORP/The-Radiant"
+url: "https://enmeicorp.pages.dev/"
+authors:
+  - family-names: "Martin"
+    given-names: "E."
+    affiliation: "ENMEI [ CORP ]"
+keywords:
+  - dynamical-systems
+  - fixed-point-arithmetic
+  - multivariate-hawkes
+  - random-matrix-theory
+  - transfer-entropy
+  - epistemic-uncertainty
+  - planetary-observatory
+  - rust
+abstract: >-
+  THE RADIANT (Prime Radiant) is a sovereign, deterministic, zero-float, zero-GPU,
+  zero-LLM planetary and multi-planetary dynamical observatory implemented in pure
+  integer Rust (Q1.14 / Q1.28 / Q40 / i128). Operating on an 8-axis civilizational
+  phase manifold (Delta^7 x R_+^8) across horizons from one week to one millennium,
+  it couples inhibitory multivariate Hawkes cascades, residual-conditioned random
+  matrix theory (BBP/CMS), effective transfer entropy (BTE-P2), Pearl do(Damper)
+  counterfactuals, anytime-valid Student-t4 E-detectors, isotonic PAV-4 calibration,
+  and a 56-feed multi-bloc Byzantine-resilient Sentinel inside a single static
+  2D-RS(255,223) armored binary.

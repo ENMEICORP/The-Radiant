@@ -1,0 +1,31 @@
+THE RADIANT (0.1.0 — Prime Radiant)
+Copyright (c) 2026 E. Martin (ENMEI [ CORP ])
+
+This software is licensed under the GNU Affero General Public License v3.0
+(SPDX-License-Identifier: AGPL-3.0-only). See the accompanying LICENSE file
+for full terms and conditions.
+
+COMMERCIAL DUAL LICENSING
+-------------------------
+Separate commercial licenses permitting proprietary or closed-source integration
+without AGPL-3.0 copyleft obligations are available directly from ENMEI [ CORP ]
+(https://enmeicorp.pages.dev/).
+
+OPEN-SOURCE / SEALED-SEED ARCHITECTURE
+--------------------------------------
+All core pure-integer mathematics, dynamical physics, probabilistic inference,
+56-feed multi-bloc Sentinel foraging, Black Forest fallback protocols, storage
+armor, 3D pure-CPU observatory UI, benchmarks, and the schema-driven offline
+seed builder (`forge_seed`) are published in full under AGPL-3.0-only.
+Official sealed release binaries may embed a separate operator-calibrated
+empirical seed (`RDT_BND1`) while remaining 100% reproducible from source via
+the public `forge_seed` tool.
+
+THIRD-PARTY DEPENDENCIES (PURE RUST)
+------------------------------------
+Runtime dependencies:
+  - ureq 3.5.2 (MIT OR Apache-2.0) — pure-Rust HTTPS client (rustls)
+  - blake3 1.8.7 (CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception)
+
+Optional offline build-only dependency (`--features forge`):
+  - flate2 1.1.11 (MIT OR Apache-2.0) — pure-Rust deflate backend
