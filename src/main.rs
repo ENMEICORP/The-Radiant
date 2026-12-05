@@ -71,6 +71,7 @@ const TARGET_FRAME_MS: u64 = 16;
 struct CliConfig {
     pack_seed_path: Option<PathBuf>,
     pack_out_path: Option<PathBuf>,
+    pack_base_bin_path: Option<PathBuf>,
     pack_plaintext: bool,
     verify_seed_path: Option<PathBuf>,
     external_seed_path: Option<PathBuf>,
@@ -90,6 +91,7 @@ impl Default for CliConfig {
         Self {
             pack_seed_path: None,
             pack_out_path: None,
+            pack_base_bin_path: None,
             pack_plaintext: false,
             verify_seed_path: None,
             external_seed_path: None,
@@ -117,7 +119,7 @@ fn print_help() {
            the-radiant --verify-seed <path.rdt>      Verify Gen0Anchor, structural zeros & stability\n\
            the-radiant --bfp-rf-pcm <raw_i16.pcm>    Decode passive 50/60 Hz mains/RF PCM frame\n\
                        [--rate-hz <8000>] [--nominal-mhz <50000>] [--region <0..7>]\n\
-           the-radiant --pack-godzilla <seed.rdt> --out <packed_exe> [--bind-binary | --plaintext]\n\
+           the-radiant --pack-godzilla <seed.rdt> --out <packed_exe> [--base-bin <bin>] [--bind-binary | --plaintext]\n\
                        Embeds 2D-RS(255,223)+TMR seed into standalone single-binary Godzilla-Tail\n\
                        (--bind-binary default: zero-prompt RDT_BND1 ChaCha20-Poly1305 AEAD)\n\
            the-radiant --passphrase-env <VAR>        Env var for RDT_ENC1 passphrase seeds\n\
@@ -144,6 +146,12 @@ fn parse_cli(args: &[String]) -> Result<CliConfig, String> {
                 i += 1;
                 cfg.pack_out_path = Some(PathBuf::from(
                     args.get(i).ok_or("--out requires <output_exe>")?,
+                ));
+            }
+            "--base-bin" => {
+                i += 1;
+                cfg.pack_base_bin_path = Some(PathBuf::from(
+                    args.get(i).ok_or("--base-bin requires <target_bin>")?,
                 ));
             }
             "--bind-binary" => cfg.pack_plaintext = false,
@@ -473,11 +481,12 @@ fn cmd_pack_godzilla(current_exe: &Path, cfg: &CliConfig) -> Result<(), String> 
     let (rho_base, rho_full) = verify_seed_invariants(&seed)?;
     let seal = compile_time_release_seal();
 
+    let base_bin = cfg.pack_base_bin_path.as_deref().unwrap_or(current_exe);
     let layout = if cfg.pack_plaintext {
-        pack_godzilla_file(current_exe, out_path, &seed, &[])
+        pack_godzilla_file(base_bin, out_path, &seed, &[])
             .map_err(|e| format!("pack_godzilla_file failed: {e:?}"))?
     } else {
-        pack_godzilla_bound_file(current_exe, out_path, &seed, &[], &seal)
+        pack_godzilla_bound_file(base_bin, out_path, &seed, &[], &seal)
             .map_err(|e| format!("pack_godzilla_bound_file failed: {e:?}"))?
     };
 
