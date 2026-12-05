@@ -2324,7 +2324,7 @@ fn render_right_drawer(fb: &mut [u32], geo: &UiGeometry, hud: &TelemetryHud) {
         }
     }
 
-    // Discreet bottom signature in Right Telemetry Drawer (CitizenKain directive)
+    // Discreet bottom signature in Right Telemetry Drawer
     draw_hline(
         fb,
         geo.fb_w,

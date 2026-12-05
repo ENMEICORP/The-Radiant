@@ -1262,14 +1262,15 @@ mod tests {
         let payload = b"RDT_SD01_SIMULATED_ARMORED_SEED_BYTES_FOR_ROUNDTRIP_CHECK";
         assert!(!is_encrypted_envelope(payload));
 
-        let env = seal_encrypted_envelope(payload, b"CitizenKain-ZeroConcession!", fast).unwrap();
+        let env =
+            seal_encrypted_envelope(payload, b"radiant-aead-test-passphrase-v1!", fast).unwrap();
         assert!(is_encrypted_envelope(&env));
         assert_eq!(
             env.len(),
             ENVELOPE_HEADER_LEN + payload.len() + POLY1305_TAG_LEN
         );
 
-        let opened = open_encrypted_envelope(&env, b"CitizenKain-ZeroConcession!").unwrap();
+        let opened = open_encrypted_envelope(&env, b"radiant-aead-test-passphrase-v1!").unwrap();
         assert_eq!(opened.as_slice(), payload);
 
         // Wrong passphrase must fail authentication
@@ -1282,13 +1283,13 @@ mod tests {
         let mut bad_hdr = env.clone();
         bad_hdr[10] ^= 0x01;
         assert_eq!(
-            open_encrypted_envelope(&bad_hdr, b"CitizenKain-ZeroConcession!").unwrap_err(),
+            open_encrypted_envelope(&bad_hdr, b"radiant-aead-test-passphrase-v1!").unwrap_err(),
             CryptoError::AuthenticationFailed
         );
 
         // Truncated envelope must fail cleanly
         assert_eq!(
-            open_encrypted_envelope(&env[..env.len() - 1], b"CitizenKain-ZeroConcession!")
+            open_encrypted_envelope(&env[..env.len() - 1], b"radiant-aead-test-passphrase-v1!")
                 .unwrap_err(),
             CryptoError::TruncatedEnvelope
         );

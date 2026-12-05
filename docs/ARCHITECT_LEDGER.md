@@ -1,8 +1,8 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-12-05 10:14 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@0af5c07` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated, brick-9-scientifically-calibrated` | **Working Tree**: `44 dirty`
-- **Footprint**: `42` src files, `1` integration tests, `52040` Rust lines, **`206` `#[test]`** (`201` lib + `5` integration)
+- **Generated**: `2026-12-05 10:23 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@4576a0e` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated, brick-9-scientifically-calibrated` | **Working Tree**: `2 dirty`
+- **Footprint**: `42` src files, `1` integration tests, `52041` Rust lines, **`206` `#[test]`** (`201` lib + `5` integration)
 - **Audit Status**: **PASS (0 violations)**
 
 ## 1. Module Inventory & Impact Matrix (`used_by`)
@@ -44,11 +44,11 @@
 | `src/ui/mod.rs` | `crate::ui` | 7 | 0.2 | `753f2ae5` | 0 | OK | `src/main.rs`, `src/ui/radiant.rs` |
 | `src/ui/platform.rs` | `crate::ui::platform` | 2298 | 81.7 | `93f13228` | 8 | FFI(50) | `src/main.rs` |
 | `src/ui/radiant.rs` | `crate::ui::radiant` | 3302 | 129.9 | `ca70f478` | 6 | OK | `src/main.rs` |
-| `src/ui/telemetry.rs` | `crate::ui::telemetry` | 4062 | 134.8 | `7f852442` | 9 | OK | `src/main.rs`, `src/ui/radiant.rs` |
+| `src/ui/telemetry.rs` | `crate::ui::telemetry` | 4062 | 134.8 | `13951da1` | 9 | OK | `src/main.rs`, `src/ui/radiant.rs` |
 | `src/vault/armor.rs` | `crate::vault::armor` | 1044 | 34.6 | `38d5f0e8` | 6 | OK | `src/main.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/vault/audit.rs` | `crate::vault::audit` | 1155 | 44.3 | `3fb45dab` | 5 | OK | `src/sensor/mod.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/vault/chrysalis.rs` | `crate::vault::chrysalis` | 1461 | 56.7 | `e6752b97` | 6 | OK | `src/main.rs` |
-| `src/vault/crypto.rs` | `crate::vault::crypto` | 1372 | 45.7 | `525ecdf5` | 8 | FFI(12) | `src/bin/forge_seed.rs`, `src/main.rs`, `src/vault/chrysalis.rs` |
+| `src/vault/crypto.rs` | `crate::vault::crypto` | 1373 | 45.7 | `687466f6` | 8 | FFI(12) | `src/bin/forge_seed.rs`, `src/main.rs`, `src/vault/chrysalis.rs` |
 | `src/vault/mod.rs` | `crate::vault` | 10 | 0.4 | `0089a81d` | 0 | OK | `src/bin/forge_seed.rs`, `src/main.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/sensor/mod.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
 | `src/vault/state.rs` | `crate::vault::state` | 967 | 35.9 | `53fd6264` | 5 | OK | `src/main.rs`, `src/sensor/mod.rs`, `src/vault/chrysalis.rs` |
 | `tests/gate1_dispatch.rs` | `test::gate1_dispatch` | 1260 | 47.0 | `b0fdbc85` | 5 | OK | *(leaf / entry)* |
@@ -92,9 +92,9 @@
 
 ## 3. Recent Sealed History
 
+- `4576a0e docs(headers): unify all 44 Rust module headers to canonical Style A`
 - `0af5c07 feat(wave-2-live-hardened): 56-feed ontology alignment, signed derivative polarity, dedicated-agency recall, FTR1 persistence & zero-stray Win32 Vault`
 - `6cb3fbc feat(brick-9-calibration): decoupled 15m BTE-P2 ring, DIP-EDL OOD gate, 8-axis equity & Codex alignment`
 - `7249265 feat(brick-8-live): scientific telemetry calibration, quiet-world quorum liveness, zero-console Win32 GUI & ethereal pure-integer Prime Radiant optics`
 - `9732c56 Brick 8G: Sovereign single-binary entry point, RDT_BND1 Godzilla-Tail, live atomic Vault checkpointing & procedural Pentarchy icon`
 - `6286f98 Brick 2: Pure-Rust RFC 8439 ChaCha20-Poly1305 (RDT_ENC1 + RDT_BND1), neutral schema-driven seed forge, OOS ablation & 10k-tick stability`
-- `9a77b75 feat(brick-8d-f): complete pure-integer Win32/Linux X11 platform, SDF+Kanji edge-reveal HUD, 4-tab Codex & 3D Prime Radiant CRT engine (169/169 green)`
