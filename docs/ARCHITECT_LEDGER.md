@@ -1,7 +1,7 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-12-06 09:33 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@8e21b7f` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated, brick-9-scientifically-calibrated` | **Working Tree**: `1 dirty`
+- **Generated**: `2026-12-06 09:38 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@c05dfcc` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated, brick-9-scientifically-calibrated` | **Working Tree**: `CLEAN`
 - **Footprint**: `42` src files, `1` integration tests, `52056` Rust lines, **`206` `#[test]`** (`201` lib + `5` integration)
 - **Audit Status**: **PASS (0 violations)**
 
@@ -42,7 +42,7 @@
 | `src/sensor/mod.rs` | `crate::sensor` | 665 | 25.5 | `bae469c7` | 3 | OK | `src/main.rs`, `src/sensor/tentacles.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs` |
 | `src/sensor/tentacles.rs` | `crate::sensor::tentacles` | 3038 | 107.5 | `95d8adec` | 7 | OK | *(leaf / entry)* |
 | `src/ui/mod.rs` | `crate::ui` | 7 | 0.2 | `753f2ae5` | 0 | OK | `src/main.rs`, `src/ui/radiant.rs` |
-| `src/ui/platform.rs` | `crate::ui::platform` | 2298 | 81.7 | `50e532d6` | 8 | FFI(50) | `src/main.rs` |
+| `src/ui/platform.rs` | `crate::ui::platform` | 2298 | 81.7 | `db501b1b` | 8 | FFI(50) | `src/main.rs` |
 | `src/ui/radiant.rs` | `crate::ui::radiant` | 3302 | 129.9 | `ca70f478` | 6 | OK | `src/main.rs` |
 | `src/ui/telemetry.rs` | `crate::ui::telemetry` | 4062 | 134.8 | `5dffbd06` | 9 | OK | `src/main.rs`, `src/ui/radiant.rs` |
 | `src/vault/armor.rs` | `crate::vault::armor` | 1044 | 34.6 | `38d5f0e8` | 6 | OK | `src/main.rs`, `src/seed/codec.rs`, `src/seed/mod.rs`, `src/ui/radiant.rs`, `src/ui/telemetry.rs`, `src/vault/chrysalis.rs`, `src/vault/state.rs` |
@@ -92,9 +92,9 @@
 
 ## 3. Recent Sealed History
 
+- `c05dfcc docs(readme): add v0.1.0 live observatory hero screenshot`
+- `d412d8f chore(opsec): neutralize test hostname in Xauthority unit test`
+- `c1c4fb3 docs(ledger): refresh architectural ledger for v0.1.0 release`
 - `8e21b7f fix(ui): resolve Unix X11 icon imports and max_request_words field`
 - `5077cec fix(vault): persist full 2048-entry LRU anti-replay ring across restarts`
 - `3f6f370 docs(readme): add publication-grade academic README.md`
-- `a5081ea feat(cli): add optional --base-bin to --pack-godzilla for Pentarchy cross-packing`
-- `eb9c140 docs(equations): align Codex and parser equation references 1-to-1 with implementation`
-- `ab41248 chore(legal): add AGPL-3.0-only LICENSE, NOTICE, CITATION.cff and crate metadata`
