@@ -2225,7 +2225,7 @@ mod tests {
             buf.extend_from_slice(&(b.len() as u16).to_be_bytes());
             buf.extend_from_slice(b);
         };
-        push_field(&mut xauth, b"odyseus");
+        push_field(&mut xauth, b"observatory");
         push_field(&mut xauth, b"0");
         push_field(&mut xauth, b"MIT-MAGIC-COOKIE-1");
         let cookie = [0x11u8, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
