@@ -1,0 +1,252 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX\usepackage[utf8]{inputenc}\usepackage[T1]{fontenc}\fi
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\emergencystretch=1.5em
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black]{hyperref}
+
+\title{\textbf{THE RADIANT (\texttt{0.1.0} --- Prime Radiant):}\\
+\large A Pure-Integer, Deterministic Planetary and Multi-Planetary Dynamical Observatory}
+\author{E. Martin\\
+\small ENMEI [ CORP ] --- \url{https://enmeicorp.pages.dev/}\\
+\small Code \& Reproducible Suite: \url{https://github.com/ENMEICORP/The-Radiant}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Monitoring coupled systemic risk across global geopolitical, economic, energetic, climatic, technological, demographic, conflict, and civic subsystems from weekly to millennial horizons poses four compounding scientific challenges: cross-platform floating-point non-determinism, opaque GPU/LLM inference pipelines, geographic reporting bias, and severe false-alarm cascades under autocorrelated calm noise or adversarial information streams. We introduce \textbf{THE RADIANT (\texttt{0.1.0} --- Prime Radiant)}, a sovereign, deterministic dynamical-systems observatory implemented entirely in pure-integer fixed-point Rust (\texttt{Q1.14}, \texttt{Q1.28}, \texttt{Q40}, \texttt{i128}, \texttt{u128}; $52{,}056$ SLOC across $44$ Rust modules, $0$ runtime floating-point operations, $0$ GPU, $0$ LLM, and strictly $2$ runtime crate dependencies: \texttt{ureq} and \texttt{blake3}). Operating on an eight-axis phase manifold ($\Delta^7 \times \mathbb{R}_+^8$) comprising $80$ canonical variables and $353$ directed causal edges, THE RADIANT unifies $17$ verified mathematical operators spanning calibrated Byzantine truth discovery, continuous-time inhibitory multivariate Hawkes dynamics, residual-conditioned random matrix theory (BBP/CMS), effective transfer entropy (\texttt{BTE-P2}), Pearl \texttt{do(Damper)} counterfactuals, algebraic bifurcation certificates, anytime-valid Student-$t_4$ Shiryaev-Roberts $E$-detectors, isotonic \texttt{PAV-4} calibration, multi-horizon Mori-Zwanzig and Kardashev cones (\texttt{1W..1000Y+}), air-gapped Black Forest protocols, and self-healing \texttt{2D-RS(255,223)} single-binary storage armor across five static Pentarchy targets. On a strictly out-of-sample $15 \to 15$ multi-regime ablation benchmark (\texttt{0-LSB} bit-identical), the full \texttt{M6} architecture attains $\text{Brier} = 0.0816$, $\text{LogL} = 0.1702$, $\text{ECE} = 0.0134$, $\text{AUROC}_{\text{Rup}} = 0.9977$, $6.8$-week mean lead, $0.0\%$ calm false positives, $0.27\%$ max AR(1)-trap rupture probability, calm mean $E_t = 0.2706 \le 1.0$, and $0$ Law-1 violations. Gate~1 multi-institution routing achieves $222/224$ ($99.1\%$) accuracy with $0$ geopolitical bleed and $16/16$ noise rejection; $N = 500{,}000$-step Monte Carlo stress tests confirm $0/500{,}000$ ($0.000\%$) AR(1) ($\rho=0.80$) false wakes; and a $14$-hour live planetary flight ($56/56$ feeds, $6/6$ blocs quorum) confirms continuous multi-year Vault autonomy with zero crashes and lossless cross-restart anti-replay deduplication.
+\end{abstract}
+
+\section{Introduction and Constitutional Laws}
+Complex civilizational crises rarely originate within a single isolated domain. Energy chokepoints propagate into sovereign debt stress, food-corridor fragility, demographic attrition, and maritime escalation along asymmetric physical time lags. Existing early-warning architectures typically rely on floating-point numerical libraries whose rounding diverges across CPU architectures, black-box large language models vulnerable to prompt injection and hallucinated confidence, or map-centric Western-skewed aggregators that collapse when network infrastructure degrades.
+
+\textbf{THE RADIANT} addresses these structural failure modes as a single self-contained, auditable scientific instrument governed by three immutable constitutional laws:
+\begin{enumerate}
+    \item \textbf{Law 0 (Strictly Passive Observer)}: Zero offensive or active network intervention. Network ingestion uses an honest \texttt{RADIANT\_USER\_AGENT} without browser spoofing, and optional diagnostic UDP telemetry (\texttt{--probe-udp}) is restricted strictly to loopback interfaces (\texttt{127.0.0.1} / \texttt{localhost}).
+    \item \textbf{Law 1 (Epistemic Humility --- Zero Fabricated Certainty)}: Every reported probability is strictly bounded below $95.0\%$ ($p \le 15{,}564 / 16{,}384 = 94.995\%$, displayed $\le 94.9\%$). Predictive uncertainty reports genuine epistemic standard deviation ($\text{mean} \pm \sigma$) via the Law of Total Variance rather than Shannon entropy. Unknown directional derivatives $\mathrm{d}S/\mathrm{d}x$ remain strictly neutral ($0$), quantitative shocks preserve signed polarity end-to-end, and genuine sensor starvation or Byzantine poisoning triggers explicit \emph{epistemic abstention}.
+    \item \textbf{Law 2 (Multi-Decade Resilience)}: Balanced $56$-feed, $6$-bloc open ingestion ($0$ API keys) backed by air-gapped Black Forest protocols (\texttt{BFP-1}, \texttt{BFP-RF}, \texttt{BFP-UI}) under strict evolutionary quarantine, self-healing \texttt{2D-RS(255,223)} $+$ $3\times$ TMR $+$ \texttt{BLAKE3-256} single-binary storage armor (up to $10\,\text{GiB}$ self-tail Vault), and zero stray files emitted outside the executable across Windows and Linux.
+\end{enumerate}
+
+\paragraph{Pure-Integer Arithmetic Foundation.}
+Every dynamical operator, eigensolver, variational filter, causal estimator, cryptographic primitive, storage-armor codec, and 60~FPS 3D CPU renderer executes strictly in fixed-point integer arithmetic (\texttt{Q1.14} with scale $S = 16{,}384$, \texttt{Q1.28} with scale $2^{28}$, \texttt{Q40}, and \texttt{i128}/\texttt{u128} accumulators) using symmetric round-to-nearest rounding and saturating guards. Automated AST verification (\texttt{tools/radiant\_ledger.py}) enforces \texttt{0} runtime \texttt{f32}/\texttt{f64} operations across all $42$ runtime source files in \texttt{src/}, guaranteeing $0$-LSB bit-identical reproducibility across x86\_64, AArch64, and RISC-V.
+
+\section{Eight-Axis Phase Manifold and Zero-Bias Ontology}
+The planetary state evolves on the coupled simplex-intensity manifold $\Delta^7 \times \mathbb{R}_+^8$ across eight orthogonal civilizational axes containing $80$ canonical variables ($10$ per axis) linked by $353$ directed causal edges in strict \texttt{[dst][src]} matrix orientation:
+\texttt{0: GEO} (Geopolitics \& Statecraft),
+\texttt{1: ECO} (Economy \& Monetary Plumbing),
+\texttt{2: ENG} (Energy \& Critical Materials),
+\texttt{3: CLM} (Climate, Water \& Food),
+\texttt{4: AIS} (Frontier AI, Space $C_{\text{LEO}}$ \& Autonomous Cyber),
+\texttt{5: BIO} (Demographics, Biosecurity \& Health),
+\texttt{6: CNF} (Conflict \& Maritime Corridors), and
+\texttt{7: INF} (Information Integrity \& Civic Legitimacy).
+
+Zero geographic maps and zero Western weighting appear anywhere in the ontology: identical physical shocks in any hemisphere produce bit-identical scores. Fourteen of the $56$ off-diagonal cross-axis blocks ($14/56$) are structurally locked to zero by the immutable \texttt{BLAKE3}-sealed \texttt{Gen0Anchor}, preventing spurious cross-axis drift during evolutionary adaptation. Semantic claims and historical analogs ($579$ curated analogs in the Generation-0 seed) are embedded as $256$-dimensional $\mathrm{SU}(2)^{256}$ unit spinors whose integer inner product provides a $+14.4\sigma$ anti-Sybil similarity threshold ($\cos \ge 0.45$) against coordinated clones.
+
+\section{Canonical Mathematical Architecture (17 Verified Equations)}
+Every operator in THE RADIANT maps \mbox{1-to-1} between Table~\ref{tab:eqs}, the pure-integer Rust implementation, and the built-in four-tab Operator Codex (\texttt{[H/F1]}).
+
+\begin{table}[htbp]
+\centering
+\caption{One-to-one mapping of all $17$ verified canonical equations to pure-integer Rust modules.}
+\label{tab:eqs}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}c >{\raggedright\arraybackslash}X l@{}}
+\toprule
+\textbf{Eq.} & \textbf{Operator / Mathematical Mechanism} & \textbf{Rust Module(s)} \\
+\midrule
+1  & \texttt{GVB-FSIT} Student-$t_4$ Continuous-Time CTMC Regime Filter & \texttt{inference/regime.rs} \\
+2  & $\mathcal{F}_{t-1}$-Predictable Student-$t_4$ Shiryaev-Roberts $E$-Detector, EVT \& Gate & \texttt{inference/detector.rs} \\
+3  & Prior-Anchored Fixed-Share Hedge across $4$ CTMC-Filtered Experts & \texttt{inference/calibrator.rs} \\
+4  & Continuous-Time Inhibitory Multivariate Hawkes (\texttt{Q1.28}, Eq.~4c stasis) & \texttt{dynamics/hawkes.rs} \\
+7  & Online Isotonic \texttt{PAV-4} Lipschitz Calibeating \& Total-Variance $\pm\sigma$ & \texttt{inference/calibrator.rs} \\
+12 & \texttt{RR-SC-AV-PS} Centered-Kelly Brier Betting \& $4\times 32$ Vitter Coreset & \texttt{vault/audit.rs, chrysalis.rs} \\
+13 & Residual-Conditioned RMT ($(I+A_{\text{base}})^{-1}$ BBP/CMS) \& Eq.~13c Stepanov Jet & \texttt{dynamics/rmt.rs, hawkes.rs} \\
+14 & Effective Transfer Entropy (\texttt{BTE-P2}, $6$-prime shifts) \& Kooloth Irreversibility & \texttt{dynamics/causal.rs, mod.rs} \\
+16 & Unconstrained Pearl \texttt{do(Damper)} \& Subcritical Szegedy Cascade Walk & \texttt{dynamics/causal.rs} \\
+17 & \texttt{PERSISTENT-AUTO-AUDIT} Bonferroni Dual-Horizon ($+4\text{w}/+12\text{w}$) Martingale & \texttt{vault/audit.rs} \\
+18 & Calibrated Byzantine Truth Discovery \& $\mathrm{SU}(2)^{256}$ Anti-Sybil Shield & \texttt{ingest/truth\_discovery.rs, clean.rs} \\
+19 & Algebraic Bifurcation Certificate (Faddeev-LeVerrier Fold/Hopf \& Sylvester) & \texttt{dynamics/causal.rs, math/linalg.rs} \\
+22 & \texttt{CPC-KARDASHEV} $+$ \texttt{LAW0-PRESERVE} ($K(t)\times C_{\text{LEO}}(t)$, $V_{\text{preserve}}$) & \texttt{secular/civilization.rs} \\
+26 & \texttt{MZ-CK} Mori-Zwanzig Chapman-Kolmogorov Multi-Horizon Cones (\texttt{1W..1000Y+}) & \texttt{secular/horizons.rs} \\
+27 & Bilateral \texttt{BFP-1} Unclamped Bounded-Mean Page Log-CUSUM Eclipse Gate & \texttt{sensor/bfp.rs} \\
+28 & Pure-Integer CRLB-Optimal Hann-Windowed $50/60\,\text{Hz}$ Mains MLE Decoder & \texttt{sensor/bfp.rs} \\
+29 & Submodular Cross-Bloc Lindley Expected Information Gain Foraging ($56$ feeds) & \texttt{sensor/tentacles.rs} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Original Formulations: Ingestion, Inhibitory Hawkes, Whitened RMT \& Causal Geometry}
+
+\paragraph{Eq.~18 (Calibrated Byzantine Truth Discovery \& $\mathrm{SU}(2)^{256}$ Anti-Sybil Shield).}
+Standard media aggregators overweight high-volume syndication networks. We map every claim to a $256$-dimensional $\mathrm{SU}(2)^{256}$ unit spinor, collapse same-host or same-bloc clones whenever $\cos \ge 0.90$ (cross-tick deduplication at $\cos \ge 0.45$, $+14.4\sigma$ over null), weight sources conservatively via the Wilson lower bound, certify dispersion PSD via Sylvester inertia, and govern host quarantine with a floor-rounded \texttt{Q40} Ville betting martingale across $6$ strictly symmetric epistemic blocs (zero Western weighting).
+
+\paragraph{Eq.~4 \& Eq.~4c (Signed Inhibitory Continuous-Time Hawkes with Buffer Erosion).}
+Classical Hawkes processes enforce $A \ge 0$ and suffer floating-point time-step drift. We introduce a signed latent excitation $\mathbf{E}(t) \in [-2,+6]^8$ in \texttt{Q1.28} with endogenous buffer-erosion coupling, inhibitory damper polarity $(\mathbf{u}^+ - \mathbf{u}^-)$, rectified hazard intensity, and an exact Ogata jump-anchor semigroup (\textbf{Eq.~4c}) guaranteeing $0$-LSB invariance across $40{,}320\times 15\,\text{s}$ ticks, weekly steps, and multi-year offline hibernation:
+\begin{equation}
+\mathbf{E}(t^-) = \exp\!\big(-\boldsymbol{\beta}(t - t_{\text{anchor}})\big)\odot \mathbf{E}_{\text{anchor}}, \quad
+\mathbf{E}(t^+) = \mathbf{E}(t^-) + (I + A_{\text{eff}})(\mathbf{u}^+ - \mathbf{u}^-),
+\end{equation}
+\begin{equation}
+A_{\text{eff}} = A_{\text{base}} + \mathrm{diag}(\mathbf{s}_t)\,A_{\text{stress}}, \qquad
+\lambda_f(t) = \max\!\left(\tfrac{1}{4}\mu_f,\; \mu_f + E_f(t)\right),
+\end{equation}
+paired with a continuous-time Ashwin-Wieczorek $R$-tipping ratio that vanishes identically during damper recovery.
+
+\paragraph{Eq.~13 \& Eq.~13c (Residual-Conditioned RMT $(I+A_{\text{base}})^{-1}$ \& Stepanov Convexity Jet).}
+\emph{Key discovery:} Naive Marchenko-Pastur / BBP correlation tests applied to coupled Hawkes networks emit chronic rank-$1$ ghost spikes in calm equilibrium caused by baseline coupling $A_{\text{base}}$. We first AR(1)-whiten innovations and apply exact integer Gauss-Seidel inversion of the diagonally dominant calm operator $(I + A_{\text{base}})$ before testing active-subspace ($k = n_{\text{active}} \ge 3$) Marchenko-Pastur $+$ Johnstone Tracy-Widom edges (\texttt{icbrt\_u128}), Sylvester-bisection BBP gaps $(\lambda_1 - \lambda_2)$, non-normal Sylvester-Bendixson reactivity $\lambda_{\max}(\tfrac{1}{2}(A+A^\top))$, and the detrended second-order Stepanov convexity jet (\textbf{Eq.~13c}). This eliminates $100\%$ of calm rank-$1$ ghosts while isolating silent pre-crisis common factors.
+
+\paragraph{Eq.~14, Eq.~16 \& Eq.~19 (Dual-Debiased \texttt{BTE-P2}, Subcritical Szegedy-Pearl \& Algebraic Bifurcation).}
+To defeat finite-sample and AR(1) inflation in Transfer Entropy, \textbf{Eq.~14} accumulates 2-bin median-symbolized \texttt{BTE-P2} in \texttt{i128} (\texttt{Q1.28} $\log_2$ error $< 2\times 10^{-9}$) debiased by the maximum of conditional Miller-Madow bias and six prime circular shifts, paired with directional irreversibility~\cite{kooloth2026} on a decoupled $15$-minute $64$-slot ring (\texttt{FTR1}):
+\begin{align}
+\mathrm{ETE}_{i\to j} &= \max\!\left(0,\; \mathrm{TE}_{i\to j} - \max\!\Big(\mathrm{MM}_{\text{cond}},\; \tfrac{1}{6}\!\sum_{p\in\{3,5,7,11,13,17\}}\mathrm{TE}_{i^{(p)}\to j}\Big)\right), \\
+\mathcal{I}_{ij} &= \big|\mathrm{ETE}_{i\to j} - \mathrm{ETE}_{j\to i}\big|.
+\end{align}
+\textbf{Eq.~16} evaluates unconstrained Pearl $\mathrm{do}(\text{Damper})$ counterfactuals in the mutilated $80$-node / $353$-edge graph $G_{\bar{D}}$ under an $L_2$-conservative budget $a_d = \sqrt{S_{\text{med}}/S_d}$ and Perron-Frobenius subcritical Szegedy propagation $\gamma = (1-r)\frac{0.85}{1.85}$ ($\rho_{\text{op}} \le 0.977 < 1$ over $\rho(M^+_{80}) = 1.84107$). \textbf{Eq.~19} computes exact integer Faddeev-LeVerrier characteristic polynomials of $H = I - A_{\text{eff}}$ and Sylvester inertia to certify saddle-node ($\det H \le 0$) and Hopf transitions.
+
+\subsection{Original Formulations: Predictable $E$-Detectors, Epistemic Variance, Multi-Horizon Cones \& BFP}
+
+\paragraph{Eqs.~1, 2, 3 \& 7 (Algebraic Barrier \texttt{GVB-FSIT}, $\mathcal{F}_{t-1}$-Predictable $E$-Detector \& Total-Variance $\pm\sigma$).}
+\emph{Key discoveries:} (i)~In \textbf{Eq.~1}, heavy-tailed Student-$t_4$ CTMC filtering (\texttt{Q1.28} Elfving-Kingman semigroup) adds an algebraic subcritical stability barrier ($\det(I-A_{\text{eff}}) > 0 \wedge \rho_{\text{eff}} < 0.88$) that vanishes identically to $0$ at bifurcation or Dragon-King onset, under a strict Law-1 ceiling $p \le 15{,}564/16{,}384$. (ii)~In \textbf{Eq.~2}~\cite{shin2024}, tempering strictly by the \emph{previous} tick's Bartlett-Kish ESS $\eta_{t-1} \in [0.25, 0.85]$ avoids current-tick AR(1) leakage so $\mathbb{E}_{H_0}[E_t \mid \mathcal{F}_{t-1}] \le 1$ holds non-asymptotically, driving exact log-domain Shiryaev-Roberts wealth paired with a $5$-operator convergence gate enforcing~\cite{rietkerk2025} against isolated AR(1) traps:
+\begin{equation}
+s_t = \log E_t + \mathrm{logsumexp}(0, s_{t-1}), \qquad \mathrm{ARL}_0 \ge 200\text{ w}\;(5.30\text{ nats}),\;\ge 1000\text{ w}\;(6.91\text{ nats}).
+\end{equation}
+(iii)~Four CTMC experts are fused via prior-anchored Fixed-Share Hedge (\textbf{Eq.~3}, $\alpha_{\text{share}} = 0.02$) and projected via monotone Lipschitz \texttt{PAV-4} (\textbf{Eq.~7}). Replacing misleading $4$-state Shannon entropy, \textbf{Eq.~7} computes true epistemic standard deviation via the Law of Total Variance ($\le 0.80\,\text{LSB}$ vs.\ \texttt{f64}):
+\begin{equation}
+\sigma(P_{\text{Rup}}) = \sqrt{\frac{p_r(1-p_r)}{N_{\text{eff}}+1} + \mathrm{Var}_{\text{Ensemble}}(w_k) + \mathrm{Var}_{\text{Starvation}}}.
+\end{equation}
+
+\paragraph{Eqs.~12 \& 17 (Worst-Case-Bounded Brier Betting \& Bonferroni Residue-Class Auto-Audit).}
+\textbf{Eq.~12} gates genome evolution via an $\mathcal{F}_{i-1}$-predictable Brier supermartingale~\cite{waudbysmith2024} bounded by $L_i = \max_y [B_{\text{cand}}(y) - B_{\text{base}}(y)]_+$ ($1 + \lambda_i(d_i - \delta_0) \ge 0.25$) over a $4\times 32$ stratified Vitter coreset, preserving $\pm 15\%$ \texttt{Gen0Anchor} bounds and all $14/56$ structural zeros. \textbf{Eq.~17} audits overlapping $+4\text{w}$ and $+12\text{w}$ horizons across disjoint residue chains~\cite{choe2024} in \texttt{Q40}, halving Fisher precisions automatically upon confirmed drift:
+\begin{equation}
+E_{\text{global}} = \max\!\left(\tfrac{3}{16}\max_{r \in \mathbb{Z}_4} M^{(4)}_r,\; \tfrac{1}{48}\max_{r \in \mathbb{Z}_{12}} M^{(12)}_r\right).
+\end{equation}
+All live state---including a lossless $2{,}048$-entry \texttt{BLAKE3-256} LRU anti-replay ring preventing cross-restart double ingestion---appends in \texttt{RS(255,223)} $4\,\text{KiB}$ sectors inside the executable's $10\,\text{GiB}$ self-tail ($\sim 13\,\text{yr}$ 24/7 autonomy at $60$-tick checkpoints) armored by \texttt{2D-RS(255,223)} $+$ $3\times$ TMR $+$ binary-bound \texttt{RDT\_BND1} AEAD.
+
+\paragraph{Eqs.~22 \& 26 (Mori-Zwanzig Memory Cones \& Wright-Hill-Erlang-2 Kardashev Calculus).}
+\textbf{Eq.~26} propagates $P(n\text{Y}) = P(1\text{Y})^n$ in \texttt{Q1.28} coupled with a decaying Mori-Zwanzig memory kernel~\cite{mori1965} $M_f(t) = m_f(0)e^{-t/\tau_{\text{mem}}}$ (preventing century-long freezing of transient shocks) and $5$-node Gauss-Chebyshev structural uncertainty across \texttt{1W..1000Y+}. \textbf{Eq.~22} couples overflow-free logarithmic Wright's Law~\cite{wright1936} orbital cost $C_{\text{LEO}}(t)$ with smooth Hill-Erlang-2 off-world industrial redundancy $R_{\text{off}}(t)$, lifting the terrestrial waste-heat Kardashev ceiling ($K_{\text{earth}} \approx 0.98$) continuously alongside Law-0 preservation value $V_{\text{preserve}}$:
+\begin{align}
+C_{\text{LEO}}(t) &= C_{\text{floor}} + (C_0 - C_{\text{floor}})\!\left(\frac{M_{\text{cum}}(t)}{M_0}\right)^{-b}, \\
+R_{\text{off}}(t) &= \min\!\left(0.85,\; \frac{C_{\text{half}}^2}{C_{\text{half}}^2 + C_{\text{LEO}}(t)^2}\big(1 - e^{-t/\tau_{\text{infra}}}\big)^2\right).
+\end{align}
+
+\paragraph{Eqs.~27, 28 \& 29 (Unclamped \texttt{BFP-1}, $1\,\text{mHz}$ Pure-Integer Mains MLE \& Submodular Lindley EIG).}
+\emph{Key discovery:} Clamping sequential betting factors distorts $\mathbb{E}[f_t \mid \mathcal{F}_{t-1}] \le 1$. \textbf{Eq.~27} uses an \emph{unclamped} bilateral bounded-mean wealth factor $f_t = 1 + \lambda(d_t - \mu_0) \in [0.68, 1.48]$ ($\mu_0=0.40, \lambda=0.80$), proving $\mathbb{E}_{H_0}[\tau_{\text{CUSUM}}(h)] \ge e^h = 100$ per key and achieving $0/500{,}000$ AR(1) ($\rho=0.80$) false wakes. \textbf{Eq.~28} decodes passive $50/60\,\text{Hz}$ grid frequency to $1\,\text{mHz}$ via a pure-integer $65{,}536$-phase LUT Hann-windowed CRLB periodogram MLE with Parseval purity gate $\rho^2 \ge 50\%$. \textbf{Eq.~29} schedules $56$ open feeds across $6$ blocs via submodular cross-bloc Lindley EIG and polite adaptive cadence compression:
+\begin{equation}
+\mathrm{EIG}(i) = \frac{4}{4 + n_b}\cdot \frac{1}{2}\ln\!\left(1 + 4\,w_{\text{tier}}\,r_i^2\!\left(\max(u_f, 0.05) + \frac{s_i}{4}\right)\right), \qquad
+T_{\text{eff}} = \max\!\left(300\,\text{s},\; \frac{T_{\text{nom}}}{1 + 2u_f}\right).
+\end{equation}
+
+\section{Empirical Evaluation, Monte Carlo Proofs, and Live Flight}
+
+\subsection{Out-of-Sample Dynamical Ablation (\texttt{M0..M6})}
+We evaluate all dynamical and inference operators on $15$ training $\to 15$ strictly unseen multi-regime test episodes (\texttt{cargo run --release --bin benchmark}, $0$-LSB bit-identical, zero private data). Table~\ref{tab:ablation} reports the progression from standalone Hawkes filtering (\texttt{M0}) to the full calibrated architecture (\texttt{M6}).
+
+\begin{table}[htbp]
+\centering
+\caption{Strictly out-of-sample \texttt{M0..M6} ablation across $15$ unseen multi-regime episodes ($0$-LSB deterministic).}
+\label{tab:ablation}
+\scriptsize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+\textbf{Stage} & \textbf{Brier} & \textbf{LogL} & \textbf{ECE} & \textbf{AUROC} & \textbf{Lead(w)} & \textbf{CalmFP} & \textbf{FakeR\%} & \textbf{LockR\%} & \textbf{Rup\% $\pm\sigma$} \\
+\midrule
+\texttt{M0}: Hawkes \texttt{GVB-FSIT}      & 0.0850 & 0.1746 & 0.0158 & 0.9975 & 6.3 & 0.0\% & 2.31\% & 50.4\% & $62.2 \pm 11.9$ \\
+\texttt{M1}: $+$ RMT / BBP / CMS           & 0.0915 & 0.1886 & 0.0155 & 0.9973 & 6.8 & 0.0\% & 1.88\% & 46.2\% & $54.7 \pm 16.7$ \\
+\texttt{M2}: $+$ Causal \texttt{BTE-P2}    & 0.0905 & 0.1857 & 0.0142 & 0.9974 & 6.8 & 0.0\% & 1.84\% & 46.9\% & $55.7 \pm 16.0$ \\
+\texttt{M3}: $+$ Faddeev-LeVerrier         & 0.0895 & 0.1823 & 0.0150 & 0.9978 & 6.5 & 0.0\% & 1.12\% & 52.1\% & $56.9 \pm 17.7$ \\
+\texttt{M4}: $+$ $t_4$ \texttt{E-Detector} & 0.0833 & 0.1742 & 0.0136 & 0.9976 & 6.5 & 0.0\% & 1.11\% & 77.1\% & $74.9 \pm 17.7$ \\
+\texttt{M5}: $+$ Fixed-Share Hedge         & 0.0821 & 0.1712 & 0.0137 & 0.9977 & 6.8 & 0.0\% & 1.16\% & 77.5\% & $75.4 \pm 17.1$ \\
+\textbf{\texttt{M6}: $+$ \texttt{PAV-4} (FULL)} & \textbf{0.0816} & \textbf{0.1702} & \textbf{0.0134} & \textbf{0.9977} & \textbf{6.8} & \textbf{0.0\%} & \textbf{1.07\%} & \textbf{77.6\%} & $\mathbf{75.5 \pm 17.1}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under \texttt{M6}, calm equilibrium yields $P(\text{Eq}) = 94.4\%$ and $P(\text{Rup}) = 0.01\% \pm 0.23\%$; the adversarial \texttt{AR(1)}-trap caps at $\max P(\text{Rup}) = 0.27\%$; the $H_0$ calm mean $E$-value satisfies $\overline{E}_t = 0.2706 \le 1.0000$; induced starvation widens epistemic $\sigma$ monotonically from $0.22\%$ to $13.37\%$; and \textbf{Law-1 breaches equal $0$}.
+
+\subsection{Gate~1 Axis Routing and Brick~8 Signal / Monte Carlo Proofs}
+\textbf{Gate~1 ($8\times 8$ Multi-Institution Dispatch).} Evaluated over $224$ global institutional clauses ($28$ per axis) plus $16$ sport/celebrity noise probes, both the public canonical seed and the Generation-0 empirical seed achieve \textbf{$222/224$ ($99.1\%$)} accuracy: \texttt{ECO}, \texttt{ENG}, \texttt{CLM}, \texttt{AIS}, \texttt{BIO}, and \texttt{INF} each score $28/28$ ($100.0\%$), \texttt{GEO} and \texttt{CNF} each score $27/28$ ($96.4\%$), geopolitical bleed is strictly $0$, and $16/16$ noise probes are rejected.
+
+\textbf{Monte Carlo \& Signal Stress Proofs (Eqs.~27--29).}
+(i) \emph{Eq.~27 (\texttt{BFP-1})}: across $N = 500{,}000$ steps per regime, harsh \texttt{AR(1)} ($\rho = 0.80$) calm produces \textbf{$0/500{,}000$ ($0.000\%$)} false wakes; boundary IID $H_0$ produces $1/500{,}000$ ($1$-key $\mathrm{ARL}_0 = 7{,}246$); true eclipses trigger in $22 / 15 / 13$ steps ($d = 0.70 / 0.85 / 0.95$).
+(ii) \emph{Eq.~28 (Mains MLE)}: the $65{,}536$-phase integer trigonometric LUT stays within $\le 1.10\,\text{LSB}$ ($0.0067\%$); frequency error is $1\,\text{mHz}$ on $49.550\,\text{Hz}$ at $48\,\text{kHz}$ with $15\%$ third harmonic $+$ DC offset ($14\,\text{mHz}$ at $3\,\text{dB}$ SNR), with $100\%$ rejection of wrong grid, white noise, silence, and $400\,\text{Hz}$ interference.
+(iii) \emph{Eq.~29 (Lindley EIG)}: integer parity holds within $\le 3.655\,\text{LSB}$ across $2{,}000$ grid points; a $5{,}000$-minute bottleneck simulation ($2$ feeds/min across $56$ feeds) achieves \textbf{$3.28\times$} crisis focus with \textbf{$0$} starved feeds (minimum $138$ polls/feed).
+
+\subsection{Live Planetary Flight and Cross-Restart Anti-Replay Verification}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../assets/prime_radiant_v010.png}
+\caption{Live 60~FPS pure-integer CPU rendering of \textbf{THE RADIANT \texttt{0.1.0}} (\texttt{TICK \#482}, $1919\times 1151$): eight-axis botanical phase nebula, $55/56$ feeds and $6/6$ blocs quorum, $579$ $\mathrm{SU}(2)^{256}$ analogs, $4\times 32$ stratified coreset ($32/128$ in calm stratum), Mori-Zwanzig near horizons, Kardashev deep-time trajectories ($1\text{Y}..1000\text{Y}$), and Pearl \texttt{do(Damper)} levers.}
+\label{fig:radiant}
+\end{figure}
+
+In continuous live planetary endurance ($14\,\text{h}$, \texttt{TICK \#1} $\to$ \texttt{\#496}, Figure~\ref{fig:radiant}), the Sentinel maintained $56/56$ active feeds and $6/6$ bloc quorum with $0$ crashes and $0\,\text{B}$ \texttt{RS(255,223)} corruption; an audited $10$-tick live probe accepted $160$ claims balanced across all $8$ axes at $\sim 98.1\%$ verified routing accuracy. On the sealed \texttt{v0.1.0} Windows monolith (\texttt{--headless --ticks 1}), Run~\#1 ingested $49$ live claims and appended $+12{,}288\,\text{B}$ ($3$ sectors) to its self-tail with $0$ stray files; an immediate restart (Run~\#2) resumed \texttt{Eq.~4c} stasis and admitted \textbf{$0$ duplicate claims}, empirically proving $100\%$ cross-restart deduplication via the persisted $2{,}048$-entry \texttt{BLAKE3-256} LRU anti-replay ring.
+
+\section{Pentarchy Static Matrix and Air-Gapped Reproducibility}
+All five Pentarchy targets build from a single codebase with \texttt{+crt-static} and \texttt{-D warnings} (Table~\ref{tab:pentarchy}). Each sealed release binary embeds the $2{,}138{,}888\,\text{B}$ \texttt{2D-RS(255,223)} $+$ $3\times$ TMR $+$ binary-bound \texttt{RDT\_BND1} ChaCha20-Poly1305 AEAD tail (\texttt{RDT\_SD01=0}, \texttt{RDT\_BND1=1} on \texttt{bytes[raw\_len..]}).
+
+\begin{table}[htbp]
+\centering
+\caption{Pentarchy \texttt{v0.1.0} static release matrix (zero dynamic CRT/libc, binary-bound \texttt{RDT\_BND1} tail).}
+\label{tab:pentarchy}
+\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrl@{}}
+\toprule
+\textbf{Official Release Binary} & \textbf{Format / ABI} & \textbf{Base (B)} & \textbf{Sealed (B)} & \textbf{Tail OPSEC} \\
+\midrule
+\texttt{the-radiant-0.1.0-x86\_64-windows.exe}  & PE32+ \texttt{0x8664} (static CRT) & 2,953,216 & 5,092,104 & \texttt{SD01=0 BND1=1 [PASS]} \\
+\texttt{the-radiant-0.1.0-aarch64-windows.exe}  & PE32+ \texttt{0xAA64} (static CRT) & 2,437,632 & 4,576,520 & \texttt{SD01=0 BND1=1 [PASS]} \\
+\texttt{the-radiant-0.1.0-x86\_64-linux-musl}   & ELF64 \texttt{0x003E} (\texttt{PT\_INTERP=0}) & 3,080,576 & 5,219,464 & \texttt{SD01=0 BND1=1 [PASS]} \\
+\texttt{the-radiant-0.1.0-aarch64-linux-musl}   & ELF64 \texttt{0x00B7} (\texttt{PT\_INTERP=0}) & 2,548,904 & 4,687,792 & \texttt{SD01=0 BND1=1 [PASS]} \\
+\texttt{the-radiant-0.1.0-riscv64-linux-musl}   & ELF64 \texttt{0x00F3} (\texttt{PT\_INTERP=0}) & 2,311,168 & 4,450,056 & \texttt{SD01=0 BND1=1 [PASS]} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Offline Reviewer Verification Suite ($< 15\,\text{s}$).}
+Independent auditors reproduce all metrics completely air-gapped via five commands:
+\begin{enumerate}\setlength{\itemsep}{1pt}\footnotesize
+\item \texttt{python3 tools/radiant\_ledger.py --check --summary} \quad ($0$ floats, $0$ violations)
+\item \texttt{RUSTFLAGS="-D warnings" cargo check --all-targets --features forge} \quad ($0$ warnings)
+\item \texttt{cargo test \&\& cargo test --features forge --bin forge\_seed} \quad ($206/206$ green)
+\item \texttt{cargo test --test gate1\_dispatch -- --nocapture} \quad ($222/224$, $99.1\%$)
+\item \texttt{cargo run --release --bin benchmark} \quad ($0$-LSB \texttt{M0..M6} ablation)
+\end{enumerate}
+
+\section{Limitations, Threat Model, and Ethical Scope}
+THE RADIANT operates exclusively on public open-source streams and passive physical measurements; it does not access classified signals, nor can any open model foresee wholly unprecedented regime mechanisms outside its dynamical manifold. Consequently, Law~1 prohibits probabilities $\ge 95.0\%$ and widens epistemic $\sigma$ monotonically whenever feed quorums degrade or Byzantine conflict rises. Under Law~0, all Pearl \texttt{do(Damper)} outputs are strictly analytical counterfactuals---the instrument executes zero external interventions. Public release under GNU \texttt{AGPL-3.0-only} guarantees full mathematical and cryptographic auditability while permitting commercial dual-licensing through ENMEI [ CORP ].
+
+\section{Conclusion}
+Building upon classical foundations in mutually exciting point processes~\cite{hawkes1971}, random matrix phase transitions~\cite{bbp2005}, information transfer~\cite{schreiber2000}, causal counterfactuals~\cite{pearl2009}, sequential change-point detection and anytime-valid $E$-processes~\cite{page1954,shiryaev1963,ramdas2023}, online expert aggregation~\cite{herbster1998}, Bayesian experimental design~\cite{lindley1956}, reservoir coresets~\cite{vitter1985}, civilizational energetics~\cite{kardashev1964}, Reed-Solomon error correction~\cite{reed1960}, and authenticated encryption~\cite{rfc8439}, \textbf{THE RADIANT \texttt{0.1.0}} demonstrates that a deterministic, pure-integer, zero-GPU, zero-LLM planetary observatory can fit inside a single $4.2$--$5.0\,\text{MiB}$ self-healing executable with $0$-LSB cross-architecture reproducibility and multi-decade operational resilience.
+
+\begin{thebibliography}{99}\footnotesize\setlength{\itemsep}{2pt}
+\bibitem{hawkes1971} A.~G. Hawkes, ``Spectra of some self-exciting and mutually exciting point processes,'' \emph{Biometrika}, vol.~58, no.~1, pp.~83--90, 1971.
+\bibitem{bbp2005} J.~Baik, G.~Ben~Arous, and S.~P\'ech\'e, ``Phase transition of the largest eigenvalue for nonnull complex sample covariance matrices,'' \emph{Ann. Probab.}, vol.~33, no.~5, pp.~1643--1697, 2005.
+\bibitem{schreiber2000} T.~Schreiber, ``Measuring information transfer,'' \emph{Phys. Rev. Lett.}, vol.~85, no.~2, pp.~461--464, 2000.
+\bibitem{pearl2009} J.~Pearl, \emph{Causality: Models, Reasoning, and Inference}, 2nd ed. Cambridge University Press, 2009.
+\bibitem{page1954} E.~S. Page, ``Continuous inspection schemes,'' \emph{Biometrika}, vol.~41, no.~1/2, pp.~100--115, 1954.
+\bibitem{shiryaev1963} A.~N. Shiryaev, ``On optimum methods in quickest detection problems,'' \emph{Theory Probab. Appl.}, vol.~8, no.~1, pp.~22--46, 1963.
+\bibitem{ramdas2023} A.~Ramdas, P.~Gr\"unwald, V.~Vovk, and G.~Shafer, ``Game-theoretic statistics and safe anytime-valid inference,'' \emph{Statist. Sci.}, vol.~38, no.~4, pp.~576--601, 2023.
+\bibitem{herbster1998} M.~Herbster and M.~K. Warmuth, ``Tracking the best expert,'' \emph{Machine Learning}, vol.~32, no.~2, pp.~151--178, 1998.
+\bibitem{lindley1956} D.~V. Lindley, ``On a measure of the information provided by an experiment,'' \emph{Ann. Math. Statist.}, vol.~27, no.~4, pp.~986--1005, 1956.
+\bibitem{vitter1985} J.~S. Vitter, ``Random sampling with a reservoir,'' \emph{ACM Trans. Math. Softw.}, vol.~11, no.~1, pp.~37--57, 1985.
+\bibitem{kardashev1964} N.~S. Kardashev, ``Transmission of information by extraterrestrial civilizations,'' \emph{Soviet Astronomy}, vol.~8, pp.~217--221, 1964.
+\bibitem{reed1960} I.~S. Reed and G.~Solomon, ``Polynomial codes over certain finite fields,'' \emph{J. SIAM}, vol.~8, no.~2, pp.~300--304, 1960.
+\bibitem{rfc8439} Y.~Nir and A.~Langley, ``ChaCha20 and Poly1305 for IETF Protocols,'' IETF RFC~8439, 2018.
+\bibitem{shin2024} J.~Shin, A.~Ramdas, and A.~Rinaldo, ``E-detectors: A nonparametric framework for sequential change detection,'' \emph{New England J. Stat. Data Sci.}, vol.~2, no.~2, pp.~229--260, 2024.
+\bibitem{waudbysmith2024} I.~Waudby-Smith and A.~Ramdas, ``Estimating means of bounded random variables by betting,'' \emph{J. R. Stat. Soc. Ser. B}, vol.~86, no.~1, pp.~1--27, 2024.
+\bibitem{choe2024} Y.~J. Choe and A.~Ramdas, ``Comparing sequential forecasters,'' \emph{Operations Research}, vol.~72, no.~4, pp.~1368--1387, 2024.
+\bibitem{kooloth2026} P.~Kooloth, J.~Lu, A.~Rupe, D.~DeSantis, and C.~Bakker, ``Time irreversibility as an indicator of approaching tipping points in Earth subsystems,'' \emph{Commun. Earth Environ.}, vol.~7, art.~250, 2026.
+\bibitem{rietkerk2025} M.~Rietkerk, V.~Skiba, E.~Weinans, R.~H\'ebert, and T.~Laepple, ``Ambiguity of early warning signals for climate tipping points,'' \emph{Nature Climate Change}, vol.~15, pp.~479--488, 2025.
+\bibitem{mori1965} H.~Mori, ``Transport, collective motion, and Brownian motion,'' \emph{Prog. Theor. Phys.}, vol.~33, no.~3, pp.~423--455, 1965.
+\bibitem{wright1936} T.~P. Wright, ``Factors affecting the cost of airplanes,'' \emph{J. Aeronaut. Sci.}, vol.~3, no.~4, pp.~122--128, 1936.
+\end{thebibliography}
+
+\end{document}

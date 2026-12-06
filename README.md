@@ -4,7 +4,8 @@
 *Zero GPU • Zero LLM • Zero Runtime Floats • Two Runtime Crates (`ureq`, `blake3`) • Single Static Armored Binary*
 
 Author: **E. Martin** ([ENMEI [ CORP ]](https://enmeicorp.pages.dev/))  
-License: **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE) • [`NOTICE`](NOTICE) • [`CITATION.cff`](CITATION.cff))
+License: **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE) • [`NOTICE`](NOTICE) • [`CITATION.cff`](CITATION.cff))  
+Paper: **[Scientific Paper (PDF)](docs/paper/the_radiant_v010.pdf)** • [`LaTeX Source`](docs/paper/the_radiant_v010.tex)
 
 ![THE RADIANT 0.1.0 — Prime Radiant Pure-Integer Observatory](docs/assets/prime_radiant_v010.png)
 
