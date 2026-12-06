@@ -6,6 +6,10 @@
 Author: **E. Martin** ([ENMEI [ CORP ]](https://enmeicorp.pages.dev/))  
 License: **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE) • [`NOTICE`](NOTICE) • [`CITATION.cff`](CITATION.cff))
 
+![THE RADIANT 0.1.0 — Prime Radiant Pure-Integer Observatory](docs/assets/prime_radiant_v010.png)
+
+*Live 60 FPS pure-integer CPU rendering (`THE RADIANT 0.1.0`: 8-axis phase manifold, `56`-feed `6`-bloc quorum, `579` `SU(2)^256` causal analogs, `1W..1000Y+` Mori-Zwanzig & Kardashev trajectories, and Pearl `do(Damper)` levers).*
+
 ---
 
 ## 1. Mission & Constitutional Laws
