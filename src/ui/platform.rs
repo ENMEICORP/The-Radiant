@@ -1231,7 +1231,7 @@ mod unix_backend {
 
     use super::{
         DEFAULT_FRAME_HEIGHT, DEFAULT_FRAME_WIDTH, MAX_WINDOW_HEIGHT, MAX_WINDOW_WIDTH,
-        PlatformEvent, PlatformHotkey, WHEEL_DELTA_NOTCH, X11ServerInfo, build_x11_put_image_strip,
+        PlatformEvent, PlatformHotkey, RADIANT_ICON_64_RGBA, WHEEL_DELTA_NOTCH, X11ServerInfo, build_x11_net_wm_icon_payload, build_x11_put_image_strip,
         build_x11_setup_request, parse_x11_display_number, parse_x11_setup_body,
         parse_xauthority_cookie, render_ansi_halfblock_frame, translate_x11_keysym,
         x11_max_strip_rows,
@@ -1347,7 +1347,7 @@ mod unix_backend {
                 let payload = build_x11_net_wm_icon_payload(64, RADIANT_ICON_64_RGBA);
                 let data_words = (payload.len() / 4) as u32;
                 let req_words = 6u32.saturating_add(data_words);
-                if req_words <= (info.max_request_len as u32) && req_words <= (u16::MAX as u32) {
+                if req_words <= (info.max_request_words as u32) && req_words <= (u16::MAX as u32) {
                     let mut cp = Vec::with_capacity(24 + payload.len());
                     cp.push(18); // ChangeProperty
                     cp.push(0); // Replace
