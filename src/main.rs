@@ -60,7 +60,7 @@ const WINDOW_TITLE: &str = "THE RADIANT — Prime Radiant Observatory";
 const LIVE_POLL_INTERVAL_SECS: u64 = 60;
 const STARTUP_POLL_FEEDS: usize = 16;
 const STEADY_POLL_FEEDS: usize = 8;
-const VAULT_CHECKPOINT_INTERVAL_TICKS: u64 = 12;
+const VAULT_CHECKPOINT_INTERVAL_TICKS: u64 = 60;
 const TARGET_FRAME_MS: u64 = 16;
 
 // =============================================================================

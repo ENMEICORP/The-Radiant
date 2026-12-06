@@ -1110,7 +1110,7 @@ pub const fn is_item_live_recent(item_ts: u64, now_utc: u64, max_age_secs: u64) 
     now_utc.saturating_sub(item_ts) <= max_age_secs
 }
 
-/// Bounded 256-bit `BLAKE3` FIFO anti-replay deduplication ring (`[u8; 32]`, lossless match
+/// Bounded 256-bit `BLAKE3` LRU anti-replay deduplication ring (`[u8; 32]`, lossless match
 /// with Brick 7 [`crate::vault::state::RadiantVaultState::seen_hashes`]).
 #[derive(Clone, Debug)]
 pub struct DedupRing {
@@ -1159,9 +1159,13 @@ impl DedupRing {
     }
 
     /// Returns `true` if item is unseen and inserts its 256-bit digest; `false` if duplicate replay.
+    /// On duplicate hit, promotes the digest to MRU back so active items in slow agency feeds
+    /// are never evicted by high-volume news feeds.
     pub fn check_and_insert(&mut self, feed_id: &str, clause: &str) -> bool {
         let d = Self::digest_256(feed_id, clause);
-        if self.ring.iter().any(|x| x == &d) {
+        if let Some(pos) = self.ring.iter().position(|x| x == &d) {
+            self.ring.remove(pos);
+            self.ring.push_back(d);
             return false;
         }
         if self.ring.len() >= self.cap {

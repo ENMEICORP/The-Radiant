@@ -11,7 +11,7 @@
 //! - **Brick 6 (`SecularStasisState`)**: Exact `Q1.28` telemetry EMAs, secular velocities, peaks.
 //! - **Brick 7A (`AutoAuditEngine` + `StratifiedVitterCoreset`)**: Persistent `+4w/+12w`
 //!   disjoint residue martingales & regime-stratified Vitter reservoir.
-//! - **Anti-Replay Ring (`seen_hashes`)**: Bounded `<= 256` BLAKE3 claim-batch digest ring.
+//! - **Anti-Replay Ring (`seen_hashes`)**: Bounded `<= 2,048` BLAKE3 LRU claim anti-replay ring.
 //!
 //! **Crash-Tolerant Reverse Scan**: Each `4 KiB` sector carries a `16`-byte fragment header
 //! (`RDSF` + `checkpoint_id` + `chunk_idx` + `total_chunks`). On boot, sectors are RS-healed
@@ -41,8 +41,8 @@ use crate::vault::audit::{AutoAuditEngine, StratifiedVitterCoreset};
 /// Vault sector flags bit designating a Radiant live-state fragment (`RDSF`).
 pub const VAULT_STATE_SECTOR_FLAGS: u32 = 0x0000_0004;
 
-/// Maximum entries retained in the anti-replay seen-hash ring (`256 x 32 = 8 KiB`).
-pub const SEEN_HASH_RING_CAP: usize = 256;
+/// Maximum entries retained in the anti-replay seen-hash ring (`2,048 x 32 = 64 KiB`, 1:1 with `DEDUP_RING_CAP`).
+pub const SEEN_HASH_RING_CAP: usize = 2_048;
 
 /// Maximum sectors allowed for a single serialized state checkpoint (`32 x 3518 B ~ 112 KiB`).
 pub const MAX_STATE_CHUNKS: usize = 32;
@@ -85,7 +85,7 @@ pub struct RadiantVaultState {
     pub secular: SecularStasisState,
     pub auto_audit: AutoAuditEngine,
     pub coreset: StratifiedVitterCoreset,
-    /// FIFO anti-replay digest ring (`len <= SEEN_HASH_RING_CAP`).
+    /// LRU anti-replay digest ring (`len <= SEEN_HASH_RING_CAP`).
     pub seen_hashes: Vec<[u8; 32]>,
 }
 
@@ -200,7 +200,9 @@ impl RadiantVaultState {
     /// Inserts `digest` into the bounded anti-replay ring (`<= SEEN_HASH_RING_CAP`).
     /// Returns `true` if the digest was new, or `false` if already seen (replay rejected).
     pub fn record_seen_hash(&mut self, digest: [u8; 32]) -> bool {
-        if self.has_seen_hash(&digest) {
+        if let Some(pos) = self.seen_hashes.iter().position(|h| h == &digest) {
+            self.seen_hashes.remove(pos);
+            self.seen_hashes.push(digest);
             return false;
         }
         if self.seen_hashes.len() >= SEEN_HASH_RING_CAP {
@@ -836,12 +838,12 @@ mod tests {
 
     #[test]
     fn test_vault_state_multi_sector_rs_bitrot_self_healing() {
-        // Max-size realistic state (~15 KiB => 5 sectors of 4096 bytes each).
+        // Max-size realistic state (~75 KiB => ~22 sectors of 4096 bytes each).
         let state = build_rich_vault_state(7, CORESET_CAP, SEEN_HASH_RING_CAP);
         let mut sectors = state.to_vault_sectors(100).expect("sector encode");
         assert!(
             sectors.len() >= 4,
-            "full state with 128 coreset + 256 hashes should span >= 4 vault sectors, got {}",
+            "full state with 128 coreset + 2048 hashes should span >= 4 vault sectors, got {}",
             sectors.len()
         );
 
@@ -904,9 +906,9 @@ mod tests {
         assert_eq!(latest.generation, 2);
         assert_eq!(latest, ckpt2);
 
-        // Verify anti-replay ring deduplication and strict cap <= 256.
+        // Verify anti-replay ring deduplication and strict cap <= SEEN_HASH_RING_CAP.
         ckpt1.seen_hashes.clear();
-        for i in 0..300u32 {
+        for i in 0..(SEEN_HASH_RING_CAP as u32 + 16) {
             let d = *blake3::hash(&i.to_le_bytes()).as_bytes();
             assert!(ckpt1.record_seen_hash(d));
             assert!(
