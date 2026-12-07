@@ -3,7 +3,7 @@ title: "THE RADIANT (0.1.0 — Prime Radiant): A Pure-Integer Deterministic Plan
 message: "If you use this software, its mathematical formulations, or its benchmark suite in academic or applied work, please cite it using the metadata below."
 type: software
 version: "0.1.0"
-date-released: "2026-12-05"
+date-released: "2026-12-07"
 license: AGPL-3.0-only
 repository-code: "https://github.com/ENMEICORP/The-Radiant"
 url: "https://enmeicorp.pages.dev/"
@@ -11,6 +11,8 @@ authors:
   - family-names: "Martin"
     given-names: "E."
     affiliation: "ENMEI [ CORP ]"
+    email: "enmeicorp@proton.me"
+    orcid: "https://orcid.org/0009-0001-6712-314X"
 keywords:
   - dynamical-systems
   - fixed-point-arithmetic

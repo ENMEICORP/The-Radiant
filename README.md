@@ -3,7 +3,7 @@
 **A Pure-Integer, Deterministic Planetary & Multi-Planetary Dynamical Observatory**  
 *Zero GPU • Zero LLM • Zero Runtime Floats • Two Runtime Crates (`ureq`, `blake3`) • Single Static Armored Binary*
 
-Author: **E. Martin** ([ENMEI [ CORP ]](https://enmeicorp.pages.dev/))  
+Author: **E. Martin** ([ENMEI [ CORP ]](https://enmeicorp.pages.dev/) • [ORCID `0009-0001-6712-314X`](https://orcid.org/0009-0001-6712-314X) • `enmeicorp@proton.me`)  
 License: **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE) • [`NOTICE`](NOTICE) • [`CITATION.cff`](CITATION.cff))  
 Paper: **[Scientific Paper (PDF)](docs/paper/the_radiant_v010.pdf)** • [`LaTeX Source`](docs/paper/the_radiant_v010.tex)
 
@@ -138,7 +138,7 @@ Official releases provide sealed `the-radiant` executables (`RDT_BND1` AEAD boun
 
 ## 8. License & Citation
 
-Licensed under **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)). Commercial dual-licensing for closed-source integration is available from **ENMEI [ CORP ]** ([`https://enmeicorp.pages.dev/`](https://enmeicorp.pages.dev/)).
+Licensed under **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)). Commercial dual-licensing for closed-source integration is available from **ENMEI [ CORP ]** ([`https://enmeicorp.pages.dev/`](https://enmeicorp.pages.dev/) • `enmeicorp@proton.me`).
 
 ```bibtex
 @software{martin_2026_the_radiant,
