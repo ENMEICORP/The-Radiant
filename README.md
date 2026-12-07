@@ -5,7 +5,7 @@
 
 Author: **E. Martin** ([ENMEI [ CORP ]](https://enmeicorp.pages.dev/) • [ORCID `0009-0001-6712-314X`](https://orcid.org/0009-0001-6712-314X) • `enmeicorp@proton.me`)  
 License: **GNU AGPL-3.0-only** ([`LICENSE`](LICENSE) • [`NOTICE`](NOTICE) • [`CITATION.cff`](CITATION.cff))  
-Paper: **[Scientific Paper (PDF)](docs/paper/the_radiant_v010.pdf)** • [`LaTeX Source`](docs/paper/the_radiant_v010.tex)  
+Paper: **[Scientific Paper (PDF)](docs/paper/the_radiant_v010.pdf)** • [`LaTeX Source`](docs/paper/the_radiant_v010.tex) • [![Preprint DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24924998.svg)](https://doi.org/10.5281/zenodo.24924998)  
 DOI: [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24923070.svg)](https://doi.org/10.5281/zenodo.24923070)
 
 ![THE RADIANT 0.1.0 — Prime Radiant Pure-Integer Observatory](docs/assets/prime_radiant_v010.png)
