@@ -4,6 +4,7 @@ message: "If you use this software, its mathematical formulations, or its benchm
 type: software
 version: "0.1.0"
 date-released: "2026-12-07"
+doi: "10.5281/zenodo.24923070"
 license: AGPL-3.0-only
 repository-code: "https://github.com/ENMEICORP/The-Radiant"
 url: "https://enmeicorp.pages.dev/"
