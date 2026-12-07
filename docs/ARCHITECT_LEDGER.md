@@ -1,7 +1,7 @@
 # THE RADIANT — Automated Architectural Ledger
 
-- **Generated**: `2026-12-06 09:38 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
-- **Git**: `master@c05dfcc` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated, brick-9-scientifically-calibrated` | **Working Tree**: `CLEAN`
+- **Generated**: `2026-12-07 09:01 UTC` by `tools/radiant_ledger.py` (100% disk+Git derived, zero manual drift)
+- **Git**: `master@84dec13` | **Sealed Tags**: `brick-0-math, brick-1-ontology-seed, brick-3-ingest, brick-4-dynamics, brick-5-inference, brick-6-secular, brick-7-chrysalis, brick-8a-c-sentinel-bfp, brick-8d-f-ui-engine, brick-2-empirical-brain, brick-8-sentinel-ui, brick-8-live-calibrated, brick-9-scientifically-calibrated` | **Working Tree**: `CLEAN`
 - **Footprint**: `42` src files, `1` integration tests, `52056` Rust lines, **`206` `#[test]`** (`201` lib + `5` integration)
 - **Audit Status**: **PASS (0 violations)**
 
@@ -92,9 +92,9 @@
 
 ## 3. Recent Sealed History
 
-- `c05dfcc docs(readme): add v0.1.0 live observatory hero screenshot`
-- `d412d8f chore(opsec): neutralize test hostname in Xauthority unit test`
-- `c1c4fb3 docs(ledger): refresh architectural ledger for v0.1.0 release`
-- `8e21b7f fix(ui): resolve Unix X11 icon imports and max_request_words field`
-- `5077cec fix(vault): persist full 2048-entry LRU anti-replay ring across restarts`
-- `3f6f370 docs(readme): add publication-grade academic README.md`
+- `84dec13 docs(ledger): refresh architectural ledger for v0.1.0 launch`
+- `d40e1ab docs(meta): add ORCID iD and contact email to citation, notice, and README`
+- `7bf43db docs(paper): add publication-grade v0.1.0 scientific paper (LaTeX + PDF)`
+- `4674044 docs(ledger): finalize architectural ledger for v0.1.0`
+- `4f05d3c docs(readme): add v0.1.0 live observatory hero screenshot`
+- `f39ad8f chore(opsec): neutralize test hostname in Xauthority unit test`
